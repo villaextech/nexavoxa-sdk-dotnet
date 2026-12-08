@@ -1,0 +1,20 @@
+# Build output
+bin/
+obj/
+artifacts/
+*.nupkg
+*.snupkg
+TestResults/
+
+# IDEs
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+
+# Local settings and keys (never commit a key)
+.env
+.env.*
+e2e.local.json

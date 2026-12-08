@@ -1,0 +1,23 @@
+<Project>
+  <!-- Build rules shared by every project in this repository. -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <Deterministic>true</Deterministic>
+    <!-- Normalised paths in the PDBs and SourceLink on CI builds (the package is built there). -->
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <Authors>NexaVoxa</Authors>
+    <Company>NexaVoxa</Company>
+    <Copyright>Copyright (c) 2026 NexaVoxa</Copyright>
+    <RepositoryUrl>https://github.com/villaextech/nexavoxa-sdk-dotnet</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+</Project>

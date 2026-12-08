@@ -1,0 +1,4 @@
+# Keep LF everywhere: the webhook test vectors and the API spec are compared byte for byte.
+* text=auto eol=lf
+*.snk binary
+*.png binary
