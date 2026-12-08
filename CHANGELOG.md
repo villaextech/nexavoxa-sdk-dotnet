@@ -1,0 +1,47 @@
+# Changelog
+
+All notable changes to the `NexaVoxa` NuGet package. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package uses
+[semantic versioning](https://semver.org): while the major version is 0, a minor release can
+change the library's interface, and a patch release never does.
+
+## 0.1.0 - Unreleased
+
+The first release.
+
+### Added
+
+- `NexaVoxaClient` for every public API operation (56 operations): agents and their publishable
+  web keys, calls (including browser calls), campaigns, phone numbers, knowledge bases and their
+  documents, webhook endpoints, events and deliveries, and billing. `POST /v1/mcp` (for AI
+  assistants) is not wrapped.
+- Builds for `netstandard2.0` (.NET Framework 4.6.2 or later) and `net8.0`, tested on .NET 8,
+  .NET 10 and .NET Framework 4.8. Source-generated JSON: no trimming or Native AOT warnings.
+- Configuration from `NexaVoxaClientOptions` or the `NEXAVOXA_API_KEY` and `NEXAVOXA_BASE_URL`
+  environment variables, with a 60-second timeout per attempt (`Timeout.InfiniteTimeSpan` for
+  none), two retries, default headers and an optional `HttpClient` of your own. `BaseUrl` must be
+  `https://` (`http://` only for localhost). `IsSandbox` tells a sandbox key (`nxa_test_...`)
+  from a live one, and `ToString()` masks the key.
+- Typed, immutable response records that keep fields this version does not know in
+  `AdditionalProperties`, with the HTTP status, headers and request id in `Response`.
+- Request bodies that send only the properties you set; `null` is sent where the API takes it.
+  Missing required fields throw `ArgumentException` before anything is sent.
+- Paging: `Page<T>` for one page at a time, and `...AutoPagingAsync` methods (and `await foreach`
+  over a page) for every item.
+- An `Idempotency-Key` on every write, the same on every retry. A key of your own that is blank,
+  not printable ASCII, or given to a method that takes none, is refused before sending.
+- Retries only where they are safe, with exponential backoff, jitter and `Retry-After` (up to 60
+  seconds; a longer one is thrown at once). Reads and deletes: connection errors, timeouts, 408,
+  429, 500, 502, 503 and 504. Writes: 429, 503, 409 `idempotency_in_progress`, requests that never
+  reached the API, and timeouts when the key protects them (bodies up to 1 MiB). A 5xx on a write
+  is thrown, not retried.
+- One exception class per error status, with the API's `Code`, `ApiMessage`, field `Errors` and
+  `RequestId`; `ApiConnectionException` and `ApiTimeoutException`; `ApiResponseValidationException`
+  for a success answer this version cannot read. Cancelling with your `CancellationToken` throws
+  `OperationCanceledException`.
+- Knowledge base uploads from a path, bytes or a stream (`FileUpload`), sent as one buffered body
+  so every retry sends the same bytes.
+- Webhook signature verification: `NexaVoxaWebhook.Verify`, `client.Webhooks.Verify` and
+  `NexaVoxaWebhook.ComputeSignature`. A malformed signature header, or a negative tolerance,
+  throws `WebhookVerificationException`.
+- Ids that are empty, `.` or `..` are refused before a URL is built.
