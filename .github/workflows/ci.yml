@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
+
+# Actions are pinned to full commit SHAs (the version is in the comment). To update one, resolve
+# the new tag with `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` (and, for an annotated tag,
+# `gh api repos/<owner>/<repo>/git/tags/<sha>`), and change it here and in publish.yml.
+#
+# The E2E tests (Category=E2E) are always left out: they need a sandbox key and a server.
+
+jobs:
+  linux:
+    name: Build and test (Ubuntu, net8.0 and net10.0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - run: dotnet restore NexaVoxa.sln
+      - name: Build (warnings are errors, XML docs required)
+        run: dotnet build NexaVoxa.sln -c Release --no-restore -warnaserror
+      - name: Format
+        run: dotnet format NexaVoxa.sln --verify-no-changes --no-restore
+      - name: Test net8.0
+        run: dotnet test tests/NexaVoxa.Tests/NexaVoxa.Tests.csproj -c Release --no-build -f net8.0 --filter "Category!=E2E"
+      - name: Test net10.0
+        run: dotnet test tests/NexaVoxa.Tests/NexaVoxa.Tests.csproj -c Release --no-build -f net10.0 --filter "Category!=E2E"
+
+  windows:
+    name: Build and test (Windows, net48)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      # net48 runs the library's netstandard2.0 build on .NET Framework.
+      - name: Build (warnings are errors)
+        run: dotnet build tests/NexaVoxa.Tests/NexaVoxa.Tests.csproj -c Release -f net48 -warnaserror
+      - name: Test net48
+        run: dotnet test tests/NexaVoxa.Tests/NexaVoxa.Tests.csproj -c Release --no-build -f net48 --filter "Category!=E2E"
+
+  package:
+    name: Pack, install and run (net8.0 and net48)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Pack (with package validation)
+        run: dotnet pack src/NexaVoxa/NexaVoxa.csproj -c Release -o artifacts -warnaserror
+      # Each framework gets a new console app outside the checkout that installs the .nupkg from
+      # a local folder feed (nuget.org only for its dependencies) and runs scripts/smoke.
+      - name: Install the package in new console apps and run them
+        shell: pwsh
+        run: ./scripts/smoke.ps1 -PackageDir artifacts -Frameworks net8.0,net48
