@@ -5,7 +5,7 @@ All notable changes to the `NexaVoxa` NuGet package. The format follows
 [semantic versioning](https://semver.org): while the major version is 0, a minor release can
 change the library's interface, and a patch release never does.
 
-## 0.1.0 - Unreleased
+## 0.1.0 - 2026-12-08
 
 The first release.
 
