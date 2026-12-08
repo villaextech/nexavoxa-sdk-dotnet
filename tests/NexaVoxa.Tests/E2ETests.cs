@@ -10,9 +10,11 @@ using Xunit;
 namespace NexaVoxa.Tests;
 
 /// <summary>
-/// End-to-end tests against a running NexaVoxa API, with a SANDBOX key. Skipped unless
-/// <c>NEXAVOXA_API_KEY</c> is set; the address is <c>NEXAVOXA_BASE_URL</c> (default
-/// https://api.nexavoxa.com).
+/// End-to-end tests against a running NexaVoxa API, with a SANDBOX key. Skipped unless both
+/// <c>NEXAVOXA_E2E_BASE_URL</c> (e.g. http://127.0.0.1:8003) and <c>NEXAVOXA_E2E_API_KEY</c> are
+/// set: the same names as the Python and Node.js libraries' tests. They are deliberately not the
+/// client's own <c>NEXAVOXA_API_KEY</c> / <c>NEXAVOXA_BASE_URL</c>, so a key a developer keeps in
+/// the environment never runs these tests by accident, and never against the default (live) API.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -547,12 +549,14 @@ public class E2ETests
     /// </summary>
     private static NexaVoxaClient Client()
     {
-        var key = Environment.GetEnvironmentVariable("NEXAVOXA_API_KEY");
+        var key = Environment.GetEnvironmentVariable("NEXAVOXA_E2E_API_KEY");
+        var baseUrl = Environment.GetEnvironmentVariable("NEXAVOXA_E2E_BASE_URL");
         Assert.SkipWhen(
-            string.IsNullOrWhiteSpace(key),
-            "NEXAVOXA_API_KEY is not set: the E2E tests run only when you give a sandbox key (and NEXAVOXA_BASE_URL).");
+            string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(baseUrl),
+            "NEXAVOXA_E2E_BASE_URL / NEXAVOXA_E2E_API_KEY not set: the E2E tests run only when you give a sandbox key and the API's address.");
 
-        var client = new NexaVoxaClient(new NexaVoxaClientOptions { MaxRetries = 3 });
+        var client = new NexaVoxaClient(
+            new NexaVoxaClientOptions { ApiKey = key, BaseUrl = baseUrl, MaxRetries = 3 });
         if (!client.IsSandbox)
         {
             client.Dispose();

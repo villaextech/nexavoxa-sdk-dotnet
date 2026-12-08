@@ -17,6 +17,7 @@ The first release.
   assistants) is not wrapped.
 - Builds for `netstandard2.0` (.NET Framework 4.6.2 or later) and `net8.0`, tested on .NET 8,
   .NET 10 and .NET Framework 4.8. Source-generated JSON: no trimming or Native AOT warnings.
+  The assembly is strong-named (public key token `d61ec0c6791b12dc`).
 - Configuration from `NexaVoxaClientOptions` or the `NEXAVOXA_API_KEY` and `NEXAVOXA_BASE_URL`
   environment variables, with a 60-second timeout per attempt (`Timeout.InfiniteTimeSpan` for
   none), two retries, default headers and an optional `HttpClient` of your own. `BaseUrl` must be

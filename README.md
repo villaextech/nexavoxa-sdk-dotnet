@@ -32,6 +32,17 @@ libraries for Python ([`nexavoxa` on PyPI](https://pypi.org/project/nexavoxa/)) 
 dotnet add package NexaVoxa
 ```
 
+| Your app runs on | Supported |
+|---|---|
+| .NET 8 or later | Yes (the `net8.0` build, no dependencies) |
+| .NET 5–7, .NET Core 2.0–3.1 | Yes (the `netstandard2.0` build) |
+| .NET Framework 4.7.2 or later | Yes (the `netstandard2.0` build) |
+| .NET Framework 4.6.2–4.7.1 | Works, but Microsoft recommends 4.7.2 or later for .NET Standard libraries |
+| .NET Framework 4.6.1 or earlier | No |
+
+Every change is tested on .NET 8, .NET 10 and .NET Framework 4.8. The assembly is strong-named
+(public key token `d61ec0c6791b12dc`), so strong-named .NET Framework apps can reference it.
+
 ## Quick start
 
 Create an API key in the dashboard under Developers. A **sandbox** key (`nxa_test_...`) places

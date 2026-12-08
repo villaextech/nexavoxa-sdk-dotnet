@@ -13,6 +13,17 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 
+  <!--
+    Strong naming, so .NET Framework apps that are strong-named themselves can reference the
+    library. As Microsoft's library guidance recommends, the key is committed: a strong name is
+    an identity, not a security boundary. Never change this key: that changes the assembly's
+    identity and breaks every app built against an earlier version.
+  -->
+  <PropertyGroup>
+    <SignAssembly>true</SignAssembly>
+    <AssemblyOriginatorKeyFile>$(MSBuildThisFileDirectory)NexaVoxa.snk</AssemblyOriginatorKeyFile>
+  </PropertyGroup>
+
   <PropertyGroup>
     <Authors>NexaVoxa</Authors>
     <Company>NexaVoxa</Company>
