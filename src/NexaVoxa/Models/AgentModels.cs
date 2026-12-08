@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using NexaVoxa.Core;
 
 namespace NexaVoxa.Models;
 
@@ -381,7 +383,7 @@ public sealed record WebCallKey : NexaVoxaModel
     [JsonPropertyName("name")]
     public string? Name { get; init; }
 
-    /// <summary>The publishable key, <c>pk_...</c>.</summary>
+    /// <summary>The publishable key, <c>pk_...</c>. <c>ToString()</c> shows only its prefix.</summary>
     [JsonPropertyName("public_key")]
     public string? PublicKey { get; init; }
 
@@ -409,7 +411,7 @@ public sealed record WebCallKey : NexaVoxaModel
     [JsonPropertyName("turnstile_site_key")]
     public string? TurnstileSiteKey { get; init; }
 
-    /// <summary>Write-only: reads show it masked.</summary>
+    /// <summary>Write-only: reads show it masked (and so does <c>ToString()</c>).</summary>
     [JsonPropertyName("turnstile_secret")]
     public string? TurnstileSecret { get; init; }
 
@@ -424,6 +426,29 @@ public sealed record WebCallKey : NexaVoxaModel
     /// <summary>When the key last started a call.</summary>
     [JsonPropertyName("last_used_at")]
     public DateTimeOffset? LastUsedAt { get; init; }
+
+    /// <summary>Prints the fields, with <see cref="PublicKey"/> and <see cref="TurnstileSecret"/> masked.</summary>
+    /// <param name="builder">The text being built.</param>
+    /// <returns>Whether anything was written.</returns>
+    protected override bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("Id = ").Append(Id)
+            .Append(", Object = ").Append(Object)
+            .Append(", AgentId = ").Append((object?)AgentId)
+            .Append(", Name = ").Append(Name)
+            .Append(", PublicKey = ").Append(Masked.Secret(PublicKey))
+            .Append(", AllowedOrigins = ").Append((object?)AllowedOrigins)
+            .Append(", Enabled = ").Append((object?)Enabled)
+            .Append(", DailyCallLimit = ").Append((object?)DailyCallLimit)
+            .Append(", MaxConcurrent = ").Append((object?)MaxConcurrent)
+            .Append(", CaptchaEnabled = ").Append((object?)CaptchaEnabled)
+            .Append(", TurnstileSiteKey = ").Append(TurnstileSiteKey)
+            .Append(", TurnstileSecret = ").Append(Masked.Secret(TurnstileSecret))
+            .Append(", CreatedAt = ").Append((object?)CreatedAt)
+            .Append(", UpdatedAt = ").Append((object?)UpdatedAt)
+            .Append(", LastUsedAt = ").Append((object?)LastUsedAt);
+        return true;
+    }
 }
 
 /// <summary>An agent's publishable keys.</summary>

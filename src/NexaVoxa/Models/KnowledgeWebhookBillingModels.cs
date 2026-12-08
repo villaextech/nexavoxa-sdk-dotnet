@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using NexaVoxa.Core;
 
 namespace NexaVoxa.Models;
 
@@ -192,10 +194,31 @@ public sealed record WebhookEndpoint : NexaVoxaModel
 
     /// <summary>
     /// The signing secret (<c>whsec_...</c>). Only <c>Webhooks.CreateAsync</c> and
-    /// <c>Webhooks.RotateSecretAsync</c> return it, once: store it.
+    /// <c>Webhooks.RotateSecretAsync</c> return it, once: store it. <c>ToString()</c> shows it
+    /// as <c>whsec_...</c>.
     /// </summary>
     [JsonPropertyName("secret")]
     public string? Secret { get; init; }
+
+    /// <summary>Prints the fields, with <see cref="Secret"/> masked.</summary>
+    /// <param name="builder">The text being built.</param>
+    /// <returns>Whether anything was written.</returns>
+    protected override bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("Id = ").Append(Id)
+            .Append(", Object = ").Append(Object)
+            .Append(", Url = ").Append(Url)
+            .Append(", Description = ").Append(Description)
+            .Append(", Events = ").Append((object?)Events)
+            .Append(", Active = ").Append((object?)Active)
+            .Append(", DisabledReason = ").Append(DisabledReason)
+            .Append(", ConsecutiveFailures = ").Append((object?)ConsecutiveFailures)
+            .Append(", LastDeliveryAt = ").Append((object?)LastDeliveryAt)
+            .Append(", LastSuccessAt = ").Append((object?)LastSuccessAt)
+            .Append(", CreatedAt = ").Append((object?)CreatedAt)
+            .Append(", Secret = ").Append(Masked.Secret(Secret));
+        return true;
+    }
 
     private protected override void CheckRequired()
     {

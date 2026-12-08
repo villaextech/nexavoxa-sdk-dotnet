@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using NexaVoxa.Core;
 
 namespace NexaVoxa.Models;
 
@@ -294,7 +296,10 @@ public sealed record CallRecording : NexaVoxaModel
     [JsonPropertyName("call_id")]
     public string? CallId { get; init; }
 
-    /// <summary>The download link.</summary>
+    /// <summary>
+    /// The download link. It is signed: anyone with it can fetch the recording until
+    /// <see cref="ExpiresAt"/>, so <c>ToString()</c> leaves out its query.
+    /// </summary>
     [JsonPropertyName("url")]
     public string? Url { get; init; }
 
@@ -305,6 +310,19 @@ public sealed record CallRecording : NexaVoxaModel
     /// <summary>The file's type.</summary>
     [JsonPropertyName("content_type")]
     public string? ContentType { get; init; }
+
+    /// <summary>Prints the fields, with the signature in <see cref="Url"/> masked.</summary>
+    /// <param name="builder">The text being built.</param>
+    /// <returns>Whether anything was written.</returns>
+    protected override bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("Object = ").Append(Object)
+            .Append(", CallId = ").Append(CallId)
+            .Append(", Url = ").Append(Masked.Link(Url))
+            .Append(", ExpiresAt = ").Append((object?)ExpiresAt)
+            .Append(", ContentType = ").Append(ContentType);
+        return true;
+    }
 }
 
 /// <summary>A browser call: join LiveKit room <see cref="RoomName"/> at <see cref="Url"/> with <see cref="Token"/>.</summary>
@@ -335,7 +353,7 @@ public sealed record WebCall : NexaVoxaModel
     [JsonPropertyName("url")]
     public string? Url { get; init; }
 
-    /// <summary>The join token. Null with a sandbox key.</summary>
+    /// <summary>The join token. Null with a sandbox key. <c>ToString()</c> shows it as <c>***</c>.</summary>
     [JsonPropertyName("token")]
     public string? Token { get; init; }
 
@@ -350,6 +368,24 @@ public sealed record WebCall : NexaVoxaModel
     /// <summary>Whether this is a simulated (sandbox) call.</summary>
     [JsonPropertyName("sandbox")]
     public bool? Sandbox { get; init; }
+
+    /// <summary>Prints the fields, with <see cref="Token"/> masked.</summary>
+    /// <param name="builder">The text being built.</param>
+    /// <returns>Whether anything was written.</returns>
+    protected override bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("Id = ").Append(Id)
+            .Append(", Object = ").Append(Object)
+            .Append(", Direction = ").Append(Direction)
+            .Append(", Status = ").Append(Status)
+            .Append(", AgentId = ").Append((object?)AgentId)
+            .Append(", Url = ").Append(Url)
+            .Append(", Token = ").Append(Masked.Secret(Token))
+            .Append(", ExpiresAt = ").Append((object?)ExpiresAt)
+            .Append(", RoomName = ").Append(RoomName)
+            .Append(", Sandbox = ").Append((object?)Sandbox);
+        return true;
+    }
 
     private protected override void CheckRequired()
     {

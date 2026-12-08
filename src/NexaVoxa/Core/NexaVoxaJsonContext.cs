@@ -46,14 +46,22 @@ internal sealed partial class NexaVoxaJsonContext : JsonSerializerContext
 }
 
 /// <summary>
-/// Reads the API's times. A time with no offset is UTC (the API sends UTC); one that is not a
-/// time at all is a <see cref="JsonException"/>, never a silent default.
+/// Reads the API's times (every time field is a <see cref="Nullable{DateTimeOffset}"/>). A time
+/// with no offset is UTC (the API sends UTC).
 /// </summary>
-internal sealed class UtcDateTimeOffsetConverter : JsonConverter<DateTimeOffset>
+/// <remarks>
+/// Lenient on purpose: a string that is not a time this parser reads becomes <see langword="null"/>
+/// instead of failing the whole object, or the whole page, with
+/// <c>ApiResponseValidationException</c>. The Python and Node.js libraries keep times as strings,
+/// so a format the API might send later never breaks them either. A value that is not a string at
+/// all (a number, an object) is still a validation error, as for any other field of the wrong type.
+/// </remarks>
+internal sealed class UtcDateTimeOffsetConverter : JsonConverter<DateTimeOffset?>
 {
     private const DateTimeStyles Styles = DateTimeStyles.AssumeUniversal;
 
-    public override DateTimeOffset Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    // JSON null is read as null without calling Read (HandleNull is false for Nullable<T>).
+    public override DateTimeOffset? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType != JsonTokenType.String)
         {
@@ -61,17 +69,22 @@ internal sealed class UtcDateTimeOffsetConverter : JsonConverter<DateTimeOffset>
         }
 
         var text = reader.GetString();
-        if (text is not null
-            && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, Styles, out var value))
-        {
-            return value;
-        }
-
-        throw new JsonException($"'{text}' is not a time.");
+        return text is not null && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, Styles, out var value)
+            ? value
+            : null;
     }
 
-    public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(TimeFormat.Format(value));
+    public override void Write(Utf8JsonWriter writer, DateTimeOffset? value, JsonSerializerOptions options)
+    {
+        if (value is null)
+        {
+            writer.WriteNullValue();
+        }
+        else
+        {
+            writer.WriteStringValue(TimeFormat.Format(value.Value));
+        }
+    }
 }
 
 /// <summary>How times are written in requests: ISO 8601, at most microseconds, with the offset.</summary>

@@ -7,7 +7,7 @@ namespace NexaVoxa;
 public sealed class NexaVoxaClientOptions
 {
     /// <summary>
-    /// The API key (<c>nxa_live_...</c>, or <c>nxa_test_...</c> for the free sandbox). When null,
+    /// The API key (<c>nxa_...</c>, or <c>nxa_test_...</c> for the free sandbox). When null,
     /// the <c>NEXAVOXA_API_KEY</c> environment variable is read. Make one in Dashboard &gt;
     /// Developers.
     /// </summary>
@@ -15,7 +15,8 @@ public sealed class NexaVoxaClientOptions
 
     /// <summary>
     /// The API's address. When null, the <c>NEXAVOXA_BASE_URL</c> environment variable is read,
-    /// then <c>https://api.nexavoxa.com</c>. It must be https (http only for localhost).
+    /// then <c>https://api.nexavoxa.com</c>. It must be https (http only for localhost), with no
+    /// user name or password in it.
     /// </summary>
     public string? BaseUrl { get; set; }
 

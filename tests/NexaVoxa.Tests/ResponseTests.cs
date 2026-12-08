@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -79,6 +80,46 @@ public class ResponseTests
         Assert.Equal("HTTP 502: ".Length + 200, error.ApiMessage.Length);
         Assert.Equal($"[502] {error.ApiMessage} (request_id: req_proxy)", error.Message);
         Assert.Equal(html, error.RawBody);
+    }
+
+    [Theory]
+    [InlineData("<script")]
+    [InlineData("<style ")]
+    [InlineData("<")]
+    public async Task A_huge_page_built_to_slow_the_patterns_is_read_fast(string unit)
+    {
+        // About 1 MB of tags that never close: without the 16 KB cut and the timeouts, the
+        // script/style pattern is quadratic.
+        var count = (1024 * 1024) / unit.Length;
+        var page = new System.Text.StringBuilder(unit.Length * count);
+        for (var i = 0; i < count; i++)
+        {
+            page.Append(unit);
+        }
+
+        var html = page.ToString();
+        using var t = new TestClient();
+        t.Handler.Text(502, html, "text/html");
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var error = await Assert.ThrowsAsync<InternalServerException>(() => t.Client.Calls.CreateAsync(RetryTests.NewCall()));
+        watch.Stop();
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"took {watch.Elapsed}");
+        Assert.StartsWith("HTTP 502", error.ApiMessage, StringComparison.Ordinal);
+        Assert.True(error.ApiMessage.Length <= "HTTP 502: ".Length + 200);
+        Assert.Equal(html, error.RawBody); // the whole body is still there
+    }
+
+    [Fact]
+    public void Only_the_start_of_a_long_page_is_read()
+    {
+        var text = "<p>first</p>" + new string(' ', 20 * 1024) + "<p>after 16 KB</p>";
+        Assert.Equal("HTTP 500: first", NexaVoxaClient.TextMessage(500, text));
+
+        // A cut never leaves half of a surrogate pair.
+        var emoji = new string('a', (16 * 1024) - 1) + "\U0001F600";
+        var message = NexaVoxaClient.TextMessage(500, emoji);
+        Assert.False(char.IsHighSurrogate(message[message.Length - 1]));
     }
 
     [Fact]
@@ -177,7 +218,126 @@ public class ResponseTests
     }
 
     [Theory]
-    [InlineData("{\"id\":\"call_1\",\"created_at\":\"yesterday-ish\"}", "$.created_at")]
+    [InlineData("yesterday-ish")]
+    [InlineData("")]
+    [InlineData("2026-13-45T99:00:00Z")]
+    public async Task A_time_that_cannot_be_read_is_null_not_an_error(string text)
+    {
+        // Python and Node.js keep times as strings, so an odd one never breaks them either.
+        using var t = new TestClient();
+        t.Handler.Json(200, "{\"id\":\"call_1\",\"created_at\":\"" + text + "\",\"started_at\":\"2026-12-02T20:02:52Z\",\"status\":\"completed\"}");
+        var call = await t.Client.Calls.GetAsync("call_1");
+        Assert.Null(call.CreatedAt);
+        Assert.Equal(new DateTimeOffset(2026, 12, 2, 20, 2, 52, TimeSpan.Zero), call.StartedAt);
+        Assert.Equal("completed", call.Status);
+
+        // Nor does it fail a page.
+        t.Handler.Json(200, "{\"object\":\"list\",\"data\":[{\"id\":\"call_1\",\"created_at\":\"" + text + "\"},{\"id\":\"call_2\",\"created_at\":\"2026-12-02T15:00:00Z\"}],\"has_more\":false}");
+        var page = await t.Client.Calls.ListAsync();
+        Assert.Equal(2, page.Data.Count);
+        Assert.Null(page.Data[0].CreatedAt);
+        Assert.NotNull(page.Data[1].CreatedAt);
+    }
+
+    [Fact]
+    public async Task ToString_never_shows_a_secret()
+    {
+        const string WebhookSecret = "whsec_SECRETwebhookVALUE0123456789";
+        const string JoinToken = "eyJhbGciOiJIUzI1NiJ9.SECRETjoinTOKEN.signature";
+        const string PublicKey = "pk_SECRETpublishableKEY";
+        const string Turnstile = "0x4AAAAAAASECRETturnstile";
+        const string Signed = "https://files.example/rec/call_1.ogg?X-Amz-Signature=SECRETsig&X-Amz-Expires=300";
+
+        using var t = new TestClient();
+        t.Handler
+            .Json(201, "{\"id\":\"whep_1\",\"url\":\"https://h.example/hook\",\"events\":[\"*\"],\"active\":true,\"secret\":\"" + WebhookSecret + "\"}")
+            .Json(201, "{\"id\":\"call_3\",\"direction\":\"web\",\"url\":\"wss://lk.example\",\"token\":\"" + JoinToken + "\",\"room_name\":\"room_1\"}")
+            .Json(201, "{\"id\":2,\"name\":\"site\",\"public_key\":\"" + PublicKey + "\",\"turnstile_site_key\":\"0x4site\",\"turnstile_secret\":\"" + Turnstile + "\"}")
+            .Json(200, "{\"call_id\":\"call_1\",\"url\":\"" + Signed + "\",\"content_type\":\"audio/ogg\"}");
+
+        var endpoint = await t.Client.Webhooks.CreateAsync(new WebhookEndpointCreateParams { Url = "https://h.example/hook", Events = new[] { "*" } });
+        var call = await t.Client.Calls.CreateBrowserAsync(new BrowserCallCreateParams { PublicKey = "pk_1" });
+        var key = await t.Client.Agents.WebKeys.CreateAsync(1, new WebCallKeyCreateParams { AllowedOrigins = new[] { "https://a.example" } });
+        var recording = await t.Client.Calls.GetRecordingAsync("call_1");
+
+        // The properties keep the whole value; only the printed text is masked.
+        Assert.Equal(WebhookSecret, endpoint.Secret);
+        Assert.Equal(JoinToken, call.Token);
+        Assert.Equal(PublicKey, key.PublicKey);
+        Assert.Equal(Turnstile, key.TurnstileSecret);
+        Assert.Equal(Signed, recording.Url);
+
+        var models = new NexaVoxaModel[] { endpoint, call, key, recording };
+        foreach (var model in models)
+        {
+            var text = model.ToString();
+            Assert.DoesNotContain("SECRET", text, StringComparison.Ordinal);
+            Assert.StartsWith(model.GetType().Name + " { ", text, StringComparison.Ordinal);
+
+            // Every field is still printed, in order (the masking records print their own).
+            var at = 0;
+            foreach (var property in model.GetType().GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly))
+            {
+                var next = text.IndexOf(" " + property.Name + " = ", at, StringComparison.Ordinal);
+                Assert.True(next > at, $"{model.GetType().Name}.{property.Name} is not printed in order: {text}");
+                at = next;
+            }
+        }
+
+        Assert.Contains("Secret = whsec_...", endpoint.ToString(), StringComparison.Ordinal);
+        Assert.Contains(", Url = https://h.example/hook,", endpoint.ToString(), StringComparison.Ordinal);
+        Assert.Contains("Token = ***", call.ToString(), StringComparison.Ordinal);
+        Assert.Contains("PublicKey = pk_...", key.ToString(), StringComparison.Ordinal);
+        Assert.Contains("TurnstileSecret = ***", key.ToString(), StringComparison.Ordinal);
+        Assert.Contains("TurnstileSiteKey = 0x4site", key.ToString(), StringComparison.Ordinal);
+        Assert.Contains("Url = https://files.example/rec/call_1.ogg?...", recording.ToString(), StringComparison.Ordinal);
+
+        // Null and empty stay as they are.
+        Assert.Contains("Secret =  }", new WebhookEndpoint { Id = "whep_2" }.ToString(), StringComparison.Ordinal);
+
+        // Only a known prefix is shown: the random part of a token can hold "_" too.
+        Assert.Contains("Token = ***,", new WebCall { Id = "call_4", Token = "ab_SECRETrest" }.ToString(), StringComparison.Ordinal);
+        Assert.Contains("Secret = ***", new WebhookEndpoint { Id = "whep_3", Secret = "whsec_" }.ToString(), StringComparison.Ordinal);
+        Assert.Contains("PublicKey = pk_live_...", new WebCallKey { Id = 3, PublicKey = "pk_live_SECRET" }.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Every_field_named_like_a_secret_is_masked()
+    {
+        // A new field that holds a secret must be masked in its record's PrintMembers (and added
+        // here); one that only looks like it is listed as not secret.
+        var masked = new[] { "WebCall.Token", "WebCallKey.PublicKey", "WebCallKey.TurnstileSecret", "WebhookEndpoint.Secret" };
+        var notSecret = new HashSet<string>
+        {
+            "AgentCaptureField.Key", // the name of a captured value
+            "WebCallKey.TurnstileSiteKey", // public: it is in the website's page
+        };
+        var found = typeof(NexaVoxaModel).Assembly.GetTypes()
+            .Where(type => typeof(NexaVoxaModel).IsAssignableFrom(type))
+            .SelectMany(type => type.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)
+                .Select(property => type.Name + "." + property.Name))
+            .Where(name => System.Text.RegularExpressions.Regex.IsMatch(name, @"(Secret|Token|Key|Password|Signature|Credential)s?$"))
+            .Where(name => !notSecret.Contains(name))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToList();
+        Assert.Equal(masked, found);
+    }
+
+    [Fact]
+    public void Every_time_field_is_nullable()
+    {
+        // The lenient converter reads DateTimeOffset? only; a plain DateTimeOffset field would
+        // bypass it.
+        var plain = typeof(NexaVoxaClient).Assembly.GetTypes()
+            .Where(type => type.Namespace == "NexaVoxa.Models")
+            .SelectMany(type => type.GetProperties())
+            .Where(property => property.PropertyType == typeof(DateTimeOffset) || property.PropertyType == typeof(DateTime))
+            .Select(property => property.DeclaringType!.Name + "." + property.Name)
+            .ToList();
+        Assert.Equal(new List<string>(), plain);
+    }
+
+    [Theory]
     [InlineData("{\"id\":\"call_1\",\"created_at\":5}", "$.created_at")]
     [InlineData("{\"id\":\"call_1\",\"duration_secs\":\"long\"}", "$.duration_secs")]
     [InlineData("{\"id\":null}", "The required field 'id' is null.")]

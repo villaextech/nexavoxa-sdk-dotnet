@@ -43,14 +43,16 @@ public sealed partial class NexaVoxaClient : IDisposable
     /// address from <c>NEXAVOXA_BASE_URL</c>, when set).
     /// </summary>
     /// <exception cref="NexaVoxaException">No API key is set, or the address is not https.</exception>
+    /// <exception cref="ArgumentException">The address holds a user name or password.</exception>
     public NexaVoxaClient()
         : this(new NexaVoxaClientOptions())
     {
     }
 
     /// <summary>A client with this API key.</summary>
-    /// <param name="apiKey">The API key (<c>nxa_live_...</c>, or <c>nxa_test_...</c> for the free sandbox).</param>
+    /// <param name="apiKey">The API key (<c>nxa_...</c>, or <c>nxa_test_...</c> for the free sandbox).</param>
     /// <exception cref="NexaVoxaException">The key is blank, or the address from <c>NEXAVOXA_BASE_URL</c> is not https.</exception>
+    /// <exception cref="ArgumentException">The address from <c>NEXAVOXA_BASE_URL</c> holds a user name or password.</exception>
     public NexaVoxaClient(string apiKey)
         : this(new NexaVoxaClientOptions { ApiKey = apiKey ?? throw new ArgumentNullException(nameof(apiKey)) })
     {
@@ -65,6 +67,7 @@ public sealed partial class NexaVoxaClient : IDisposable
     /// client's. It is not disposed with the client. When null, the client makes its own.
     /// </param>
     /// <exception cref="NexaVoxaException">No API key is set, or the address is not https.</exception>
+    /// <exception cref="ArgumentException">The address holds a user name or password (<c>user:password@host</c>).</exception>
     public NexaVoxaClient(NexaVoxaClientOptions options, HttpClient? httpClient = null)
         : this(options, httpClient, Environment.GetEnvironmentVariable)
     {
@@ -95,7 +98,7 @@ public sealed partial class NexaVoxaClient : IDisposable
             }
         }
 
-        BaseUrl = CheckBaseUrl(baseUrl!);
+        BaseUrl = CheckBaseUrl(baseUrl!, nameof(options.BaseUrl));
         _timeout = CheckTimeout(options.Timeout ?? Constants.DefaultTimeout, nameof(options.Timeout));
         _maxRetries = CheckMaxRetries(options.MaxRetries ?? Constants.DefaultMaxRetries, nameof(options.MaxRetries));
         if (options.DefaultHeaders is not null)
@@ -184,11 +187,16 @@ public sealed partial class NexaVoxaClient : IDisposable
         }
     }
 
-    /// <summary>The address and a masked key; never the whole key.</summary>
+    /// <summary>
+    /// The address and the key's kind (<c>nxa_test_...</c> or <c>nxa_...</c>); never any of
+    /// the key's secret part.
+    /// </summary>
     /// <returns>A description of the client.</returns>
     public override string ToString()
     {
-        var shown = _apiKey.Length > 12 ? _apiKey.Substring(0, 9) + "..." : "***";
+        var shown = _apiKey.StartsWith(Constants.SandboxKeyPrefix, StringComparison.Ordinal)
+            ? Constants.SandboxKeyPrefix + "..."
+            : _apiKey.StartsWith(Constants.KeyPrefix, StringComparison.Ordinal) ? Constants.KeyPrefix + "..." : "***";
         return $"NexaVoxaClient(BaseUrl: {BaseUrl}, ApiKey: {shown})";
     }
 
@@ -219,9 +227,18 @@ public sealed partial class NexaVoxaClient : IDisposable
         return maxRetries;
     }
 
-    private static string CheckBaseUrl(string baseUrl)
+    private static string CheckBaseUrl(string baseUrl, string name)
     {
         var trimmed = baseUrl.Trim().TrimEnd('/');
+        if (HasUserInfo(trimmed))
+        {
+            // Not echoed: the address holds a password.
+            throw new ArgumentException(
+                "BaseUrl must not hold a user name or password (user:password@host); the API key "
+                + "is the only credential. The address is not shown here, to keep the password out of logs.",
+                name);
+        }
+
         var valid = Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
             && uri.Host.Length > 0
             && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && LocalHosts.Contains(uri.Host)))
@@ -237,8 +254,30 @@ public sealed partial class NexaVoxaClient : IDisposable
         return trimmed;
     }
 
+    // Whether the address has a user name or password before its host. Checked on the text too,
+    // so an address Uri cannot read is not echoed with a password in it either.
+    private static bool HasUserInfo(string url)
+    {
+        var start = url.IndexOf("//", StringComparison.Ordinal);
+        for (var i = start < 0 ? 0 : start + 2; i < url.Length; i++)
+        {
+            var ch = url[i];
+            if (ch == '@')
+            {
+                return true;
+            }
+
+            if (ch is '/' or '?' or '#' or '\\')
+            {
+                break; // the end of the host part
+            }
+        }
+
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.UserInfo.Length > 0;
+    }
+
 #if NET5_0_OR_GREATER
-    private static SocketsHttpHandler DefaultHandler()
+    internal static SocketsHttpHandler DefaultHandler()
     {
         return new SocketsHttpHandler
         {
@@ -249,7 +288,7 @@ public sealed partial class NexaVoxaClient : IDisposable
         };
     }
 #else
-    private static HttpClientHandler DefaultHandler()
+    internal static HttpClientHandler DefaultHandler()
     {
         var handler = new HttpClientHandler { AllowAutoRedirect = false };
         if (handler.SupportsAutomaticDecompression)
@@ -257,7 +296,23 @@ public sealed partial class NexaVoxaClient : IDisposable
             handler.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
         }
 
+        SetMaxConnections(handler);
         return handler;
+    }
+
+    // .NET Framework allows 2 connections to a host by default, so concurrent requests queue
+    // (and can time out waiting). 100 matches the Python library's pool. Some platforms
+    // (Blazor WebAssembly, some Mono builds) do not support the setting; their default stays.
+    private static void SetMaxConnections(HttpClientHandler handler)
+    {
+        try
+        {
+            handler.MaxConnectionsPerServer = Constants.MaxConnections;
+        }
+        catch (NotSupportedException)
+        {
+            // PlatformNotSupportedException included: keep the platform's default.
+        }
     }
 #endif
 }

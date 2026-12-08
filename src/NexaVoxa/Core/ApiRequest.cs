@@ -126,6 +126,19 @@ internal static class HttpText
             throw new ArgumentException("IdempotencyKey must not be blank.", nameof(key));
         }
 
+        if (key.Trim().Length != key.Length)
+        {
+            // HTTP strips it, so the API would keep another key than the one you keep.
+            throw new ArgumentException("IdempotencyKey must not start or end with whitespace.", nameof(key));
+        }
+
+        if (key.Length > Constants.MaxIdempotencyKeyLength)
+        {
+            throw new ArgumentException(
+                $"IdempotencyKey must be at most {Constants.MaxIdempotencyKeyLength} characters (got {key.Length}).",
+                nameof(key));
+        }
+
         foreach (var ch in key)
         {
             if (ch is < ' ' or > '~')

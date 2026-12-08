@@ -34,9 +34,10 @@ using var client = new NexaVoxaClient(
     http);
 Check(client.IsSandbox, "IsSandbox is true for an nxa_test_ key");
 Check(!client.ToString().Contains("not_a_real_key"), "ToString masks the key: " + client);
-using (var live = new NexaVoxaClient(new NexaVoxaClientOptions { ApiKey = "nxa_live_smoke_not_a_real_key", BaseUrl = "https://api.example.invalid" }))
+using (var live = new NexaVoxaClient(new NexaVoxaClientOptions { ApiKey = "nxa_smokeNotARealKey", BaseUrl = "https://api.example.invalid" }))
 {
-    Check(!live.IsSandbox, "IsSandbox is false for an nxa_live_ key");
+    Check(!live.IsSandbox, "IsSandbox is false for an nxa_ (live) key");
+    Check(live.ToString().EndsWith("ApiKey: nxa_...)", StringComparison.Ordinal), "ToString shows only the key's prefix: " + live);
 }
 
 // A request and its answer, through the in-memory handler.

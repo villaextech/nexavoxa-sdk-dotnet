@@ -347,11 +347,16 @@ public static class NexaVoxaWebhook
         return builder.ToString();
     }
 
+#if NET5_0_OR_GREATER
+    private static bool FixedTimeEquals(byte[] left, byte[] right) =>
+        CryptographicOperations.FixedTimeEquals(left, right);
+#else
+    // As CryptographicOperations.FixedTimeEquals does: neither inlined nor optimized, so the JIT
+    // cannot turn the loop into one that stops at the first difference.
+    [System.Runtime.CompilerServices.MethodImpl(
+        System.Runtime.CompilerServices.MethodImplOptions.NoInlining | System.Runtime.CompilerServices.MethodImplOptions.NoOptimization)]
     private static bool FixedTimeEquals(byte[] left, byte[] right)
     {
-#if NET5_0_OR_GREATER
-        return CryptographicOperations.FixedTimeEquals(left, right);
-#else
         if (left.Length != right.Length)
         {
             return false;
@@ -364,8 +369,8 @@ public static class NexaVoxaWebhook
         }
 
         return difference == 0;
-#endif
     }
+#endif
 
     private static byte[] Utf8(string payload) =>
         payload is null ? throw new ArgumentNullException(nameof(payload)) : Encoding.UTF8.GetBytes(payload);

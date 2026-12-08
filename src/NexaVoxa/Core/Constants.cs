@@ -15,9 +15,16 @@ internal static class Constants
     public const string ApiKeyEnv = "NEXAVOXA_API_KEY";
     public const string BaseUrlEnv = "NEXAVOXA_BASE_URL";
 
+    // Live keys are "nxa_" and random text; sandbox keys are "nxa_test_" and random text.
+    public const string KeyPrefix = "nxa_";
     public const string SandboxKeyPrefix = "nxa_test_";
 
+    // Connections the default .NET Framework handler opens to the API at once (Python's pool
+    // is 100 too; .NET Framework's own default is 2).
+    public const int MaxConnections = 100;
+
     public const string IdempotencyHeader = "Idempotency-Key";
+    public const int MaxIdempotencyKeyLength = 255;
     public const string RequestIdHeader = "X-Request-Id";
     public const string ReplayedHeader = "Idempotent-Replayed";
     public const string SignatureHeader = "X-NexaVoxa-Signature";

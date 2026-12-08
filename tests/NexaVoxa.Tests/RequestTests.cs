@@ -293,6 +293,73 @@ public class RequestTests
         Assert.Throws<ArgumentException>(() => { _ = t.Client.Calls.CreateAsync(RetryTests.NewCall(), new RequestOptions { IdempotencyKey = "a\nb" }); });
     }
 
+    [Theory]
+    [InlineData(" order-1")]
+    [InlineData("order-1 ")]
+    [InlineData("\torder-1")]
+    public void An_idempotency_key_with_whitespace_around_it_is_refused(string key)
+    {
+        // HTTP drops it, so the API would keep another key than yours.
+        using var t = new TestClient();
+        var error = Assert.Throws<ArgumentException>(() => { _ = t.Client.Calls.CreateAsync(RetryTests.NewCall(), new RequestOptions { IdempotencyKey = key }); });
+        Assert.Equal("IdempotencyKey must not start or end with whitespace.", FirstLine(error));
+        var header = Assert.Throws<ArgumentException>(() =>
+        {
+            _ = t.Client.Calls.CreateAsync(RetryTests.NewCall(), new RequestOptions { ExtraHeaders = new Dictionary<string, string> { ["Idempotency-Key"] = key } });
+        });
+        Assert.Equal("IdempotencyKey must not start or end with whitespace.", FirstLine(header));
+        Assert.Empty(t.Requests);
+    }
+
+    [Fact]
+    public async Task An_idempotency_key_is_at_most_255_characters()
+    {
+        using var t = new TestClient();
+        t.Handler.Json(200, CallJson);
+        var longest = new string('k', 255);
+        await t.Client.Calls.CreateAsync(RetryTests.NewCall(), new RequestOptions { IdempotencyKey = longest });
+        Assert.Equal(longest, t.Single.Header("Idempotency-Key"));
+
+        var error = Assert.Throws<ArgumentException>(() =>
+        {
+            _ = t.Client.Calls.CreateAsync(RetryTests.NewCall(), new RequestOptions { IdempotencyKey = longest + "k" });
+        });
+        Assert.Equal("IdempotencyKey must be at most 255 characters (got 256).", FirstLine(error));
+        Assert.Single(t.Requests);
+    }
+
+    [Theory]
+    [InlineData("POST")]
+    [InlineData("PATCH")]
+    [InlineData("GET")]
+    public async Task No_request_asks_the_server_to_confirm_before_the_body(string method)
+    {
+        // .NET Framework otherwise sends "Expect: 100-continue" on a POST or a PATCH.
+        using var t = new TestClient();
+        bool? expectContinue = true;
+        t.Handler.Enqueue((request, _) =>
+        {
+            expectContinue = request.Headers.ExpectContinue;
+            return Task.FromResult(Responses.Json(200, method == "POST" ? CallJson : AgentJson));
+        });
+
+        switch (method)
+        {
+            case "POST":
+                await t.Client.Calls.CreateAsync(RetryTests.NewCall());
+                break;
+            case "PATCH":
+                await t.Client.Agents.UpdateAsync(1, new AgentUpdateParams { Name = "Front desk" });
+                break;
+            default:
+                await t.Client.Agents.GetAsync(1);
+                break;
+        }
+
+        Assert.False(expectContinue);
+        Assert.Null(t.Single.Header("Expect"));
+    }
+
     [Fact]
     public void An_idempotency_key_on_a_method_that_takes_none_is_refused()
     {

@@ -234,4 +234,21 @@ public class WebhookTests
         using var hmac = new System.Security.Cryptography.HMACSHA256(Encoding.UTF8.GetBytes(secret));
         return string.Concat(hmac.ComputeHash(Encoding.UTF8.GetBytes(message)).Select(b => b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture)));
     }
+
+    [Fact]
+    public void The_compare_takes_the_same_time_whatever_differs()
+    {
+        // On .NET 5+ it is CryptographicOperations.FixedTimeEquals. The .NET Standard 2.0 build has
+        // its own loop, which must be neither inlined nor optimized (as that method is), or the JIT
+        // could stop it at the first difference.
+        var method = typeof(NexaVoxaWebhook).GetMethod("FixedTimeEquals", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+#if NETFRAMEWORK
+        var flags = method.MethodImplementationFlags;
+        Assert.True((flags & System.Reflection.MethodImplAttributes.NoInlining) != 0, flags.ToString());
+        Assert.True((flags & System.Reflection.MethodImplAttributes.NoOptimization) != 0, flags.ToString());
+#endif
+        Assert.True((bool)method.Invoke(null, new object[] { new byte[] { 1, 2 }, new byte[] { 1, 2 } })!);
+        Assert.False((bool)method.Invoke(null, new object[] { new byte[] { 1, 2 }, new byte[] { 1, 3 } })!);
+        Assert.False((bool)method.Invoke(null, new object[] { new byte[] { 1, 2 }, new byte[] { 1 } })!);
+    }
 }

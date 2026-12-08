@@ -9,6 +9,16 @@
     <!-- The package -->
     <PackageId>NexaVoxa</PackageId>
     <Version>0.1.0</Version>
+    <!--
+      The assembly version moves only with a minor release while the version is 0.x (0.1.0, 0.1.1
+      and 0.1.9 are all 0.1.0.0), and only with a major release from 1.0 on (1.0.0 and 1.4.2 are
+      both 1.0.0.0). So a release that keeps the interface is a drop-in replacement for
+      strong-named and .NET Framework callers (no binding redirect). The file version and the
+      informational version keep the whole version. See RELEASING.md.
+    -->
+    <AssemblyVersion Condition="$(Version.StartsWith('0.'))">$([System.Text.RegularExpressions.Regex]::Match($(Version), '^\d+\.\d+').Value).0.0</AssemblyVersion>
+    <AssemblyVersion Condition="!$(Version.StartsWith('0.'))">$([System.Text.RegularExpressions.Regex]::Match($(Version), '^\d+').Value).0.0.0</AssemblyVersion>
+    <FileVersion>$([System.Text.RegularExpressions.Regex]::Match($(Version), '^\d+\.\d+\.\d+').Value).0</FileVersion>
     <Title>NexaVoxa</Title>
     <Description>The official .NET library for the NexaVoxa voice agent API: voice agents that make and answer phone calls, browser calls, call campaigns, phone numbers, knowledge bases, webhooks and billing.</Description>
     <PackageTags>nexavoxa;voice;voice-agent;telephony;ai;api;sdk</PackageTags>

@@ -29,9 +29,9 @@ public class ClientTests
         Assert.True(fromEnvironment.IsSandbox);
         Assert.Equal("NexaVoxaClient(BaseUrl: https://api.nexavoxa.com, ApiKey: nxa_test_...)", fromEnvironment.ToString());
 
-        using var passed = Make(new NexaVoxaClientOptions { ApiKey = "nxa_live_argument_0000" }, environment);
+        using var passed = Make(new NexaVoxaClientOptions { ApiKey = "nxa_Argument0000secret" }, environment);
         Assert.False(passed.IsSandbox);
-        Assert.Equal("NexaVoxaClient(BaseUrl: https://api.nexavoxa.com, ApiKey: nxa_live_...)", passed.ToString());
+        Assert.Equal("NexaVoxaClient(BaseUrl: https://api.nexavoxa.com, ApiKey: nxa_...)", passed.ToString());
     }
 
     [Theory]
@@ -62,7 +62,7 @@ public class ClientTests
     [Theory]
     [InlineData("nxa_test_abc", true)]
     [InlineData("nxa_abc", false)]
-    [InlineData("nxa_live_abc", false)]
+    [InlineData("nxa_testabc", false)] // a live key whose random part starts with "test"
     [InlineData("nxa_tes", false)]
     [InlineData("NXA_TEST_abc", false)]
     public void IsSandbox_reads_the_key_prefix(string key, bool sandbox)
@@ -143,14 +143,48 @@ public class ClientTests
         using var zero = Make(new NexaVoxaClientOptions { ApiKey = "nxa_test_x", Timeout = TimeSpan.Zero });
     }
 
-    [Fact]
-    public void ToString_never_shows_the_key()
+    [Theory]
+    [InlineData("nxa_test_supersecretvalue_123456", "nxa_test_...")]
+    [InlineData("nxa_test_ab", "nxa_test_...")]
+    [InlineData("nxa_SuperSecretLiveValue123456", "nxa_...")] // live keys: nxa_ and random text
+    [InlineData("nxa_Su", "nxa_...")]
+    [InlineData("sk_SuperSecretOtherValue", "***")]
+    [InlineData("SuperSecret", "***")]
+    public void ToString_shows_only_the_kind_of_key(string key, string shown)
     {
-        using var client = Make(new NexaVoxaClientOptions { ApiKey = "nxa_test_supersecretvalue_123456" });
-        Assert.DoesNotContain("supersecretvalue", client.ToString(), StringComparison.Ordinal);
+        using var client = Make(new NexaVoxaClientOptions { ApiKey = key });
+        Assert.Equal($"NexaVoxaClient(BaseUrl: https://api.nexavoxa.com, ApiKey: {shown})", client.ToString());
+        Assert.DoesNotContain("Su", client.ToString(), StringComparison.Ordinal);
+    }
 
-        using var shortKey = Make(new NexaVoxaClientOptions { ApiKey = "nxa_test_ab" });
-        Assert.Equal("NexaVoxaClient(BaseUrl: https://api.nexavoxa.com, ApiKey: ***)", shortKey.ToString());
+    [Theory]
+    [InlineData("https://user:p4ssw0rd@api.nexavoxa.com")]
+    [InlineData("https://p4ssw0rd@api.nexavoxa.com/")]
+    [InlineData("http://user:p4ssw0rd@localhost:8003")]
+    [InlineData("https://user:p4ssw0rd@api.nexavoxa.com?x=1")] // refused for the password first
+    [InlineData("https://user:p4ssw0rd@ho st")] // even when Uri cannot read it
+    [InlineData("user:p4ssw0rd@api.nexavoxa.com")]
+    public void An_address_with_a_password_is_refused_without_showing_it(string url)
+    {
+        var error = Assert.Throws<ArgumentException>(() => Make(new NexaVoxaClientOptions { ApiKey = "nxa_test_x", BaseUrl = url }));
+        Assert.Equal("BaseUrl", error.ParamName);
+        Assert.StartsWith(
+            "BaseUrl must not hold a user name or password (user:password@host); the API key is the only credential.",
+            error.Message,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("p4ssw0rd", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("api.nexavoxa.com", error.Message, StringComparison.Ordinal);
+
+        var environment = new Dictionary<string, string> { ["NEXAVOXA_BASE_URL"] = url };
+        var fromEnvironment = Assert.Throws<ArgumentException>(() => Make(new NexaVoxaClientOptions { ApiKey = "nxa_test_x" }, environment));
+        Assert.DoesNotContain("p4ssw0rd", fromEnvironment.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_at_sign_after_the_host_is_not_a_password()
+    {
+        using var client = Make(new NexaVoxaClientOptions { ApiKey = "nxa_test_x", BaseUrl = "https://api.example.test/team@ops" });
+        Assert.Equal("https://api.example.test/team@ops", client.BaseUrl);
     }
 
     [Fact]
@@ -160,9 +194,31 @@ public class ClientTests
         var assembly = typeof(NexaVoxaClient).Assembly;
         var informational = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
         Assert.Equal(informational.Split('+')[0], NexaVoxaClient.LibraryVersion);
-        Assert.Equal(new Version(NexaVoxaClient.LibraryVersion + ".0"), assembly.GetName().Version);
         Assert.Matches(@"^\d+\.\d+\.\d+$", NexaVoxaClient.LibraryVersion);
         Assert.Equal(Constants.UserAgent, "nexavoxa-dotnet/" + NexaVoxaClient.LibraryVersion);
+
+        // The assembly version is 0.minor.0.0 while the version is 0.x, then major.0.0.0, so a
+        // release that keeps the interface keeps it (RELEASING.md); the file version is the
+        // whole version.
+        var version = new Version(NexaVoxaClient.LibraryVersion);
+        var expected = version.Major == 0 ? new Version(0, version.Minor, 0, 0) : new Version(version.Major, 0, 0, 0);
+        Assert.Equal(expected, assembly.GetName().Version);
+        Assert.Equal(
+            NexaVoxaClient.LibraryVersion + ".0",
+            assembly.GetCustomAttribute<AssemblyFileVersionAttribute>()!.Version);
+    }
+
+    [Fact]
+    public void The_default_handler_opens_up_to_100_connections_on_dotnet_framework()
+    {
+        // .NET Framework's own default is 2, so concurrent requests would queue and time out.
+        using var handler = NexaVoxaClient.DefaultHandler();
+#if NETFRAMEWORK
+        Assert.Equal(100, handler.MaxConnectionsPerServer);
+#else
+        Assert.Equal(int.MaxValue, handler.MaxConnectionsPerServer); // SocketsHttpHandler: no limit
+#endif
+        Assert.False(handler.AllowAutoRedirect);
     }
 
     [Fact]

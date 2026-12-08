@@ -22,6 +22,12 @@ public sealed partial class NexaVoxaClient
     // characters of text for the exception's message.
     private const int MaxErrorText = 200;
 
+    // Only this much of such a page is searched for its text, so a huge or hostile page cannot
+    // make the patterns below slow; each pattern also stops after RegexTimeoutMs.
+    private const int MaxScannedErrorText = 16 * 1024;
+
+    private const int RegexTimeoutMs = 100;
+
     private static readonly HashSet<string> ContentHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
         "Allow",
@@ -39,11 +45,12 @@ public sealed partial class NexaVoxaClient
 
     private static readonly Regex ScriptOrStyle = new(
         @"<(script|style)\b.*?</\1\s*>",
-        RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant);
+        RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant,
+        TimeSpan.FromMilliseconds(RegexTimeoutMs));
 
-    private static readonly Regex Tag = new("<[^>]*>", RegexOptions.CultureInvariant);
+    private static readonly Regex Tag = new("<[^>]*>", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(RegexTimeoutMs));
 
-    private static readonly Regex Whitespace = new(@"\s+", RegexOptions.CultureInvariant);
+    private static readonly Regex Whitespace = new(@"\s+", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(RegexTimeoutMs));
 
     /// <summary>Sends a request and reads its answer as <typeparamref name="T"/>.</summary>
     internal Task<T> RequestAsync<T>(
@@ -278,6 +285,10 @@ public sealed partial class NexaVoxaClient
     private HttpRequestMessage BuildMessage(PreparedRequest prepared)
     {
         var message = new HttpRequestMessage(new HttpMethod(prepared.Operation.Method), new Uri(BaseUrl + prepared.PathAndQuery));
+
+        // .NET Framework sends "Expect: 100-continue" on a POST or PATCH and waits for the
+        // server before sending the body; the API never asks for that wait.
+        message.Headers.ExpectContinue = false;
         if (prepared.Content is not null)
         {
             message.Content = new ByteArrayContent(prepared.Content);
@@ -694,15 +705,40 @@ public sealed partial class NexaVoxaClient
     /// <summary><c>HTTP &lt;status&gt;</c> plus the start of a non-JSON body's text, tags stripped.</summary>
     internal static string TextMessage(int status, string text)
     {
-        text = ScriptOrStyle.Replace(text, " ");
-        text = Tag.Replace(text, " ");
-        text = Whitespace.Replace(WebUtility.HtmlDecode(text), " ").Trim();
-        if (text.Length > MaxErrorText)
+        var statusText = status.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (text.Length > MaxScannedErrorText)
         {
-            text = text.Substring(0, MaxErrorText).TrimEnd();
+            text = Cut(text, MaxScannedErrorText);
         }
 
-        var statusText = status.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        try
+        {
+            text = ScriptOrStyle.Replace(text, " ");
+            text = Tag.Replace(text, " ");
+            text = Whitespace.Replace(WebUtility.HtmlDecode(text), " ").Trim();
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            // The status alone; the whole body is still on the exception.
+            return $"HTTP {statusText}";
+        }
+
+        if (text.Length > MaxErrorText)
+        {
+            text = Cut(text, MaxErrorText).TrimEnd();
+        }
+
         return text.Length > 0 ? $"HTTP {statusText}: {text}" : $"HTTP {statusText}";
+    }
+
+    // The first `length` characters, without leaving half of a surrogate pair at the end.
+    private static string Cut(string text, int length)
+    {
+        if (char.IsHighSurrogate(text[length - 1]))
+        {
+            length--;
+        }
+
+        return text.Substring(0, length);
     }
 }
