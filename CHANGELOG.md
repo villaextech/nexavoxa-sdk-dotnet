@@ -17,20 +17,32 @@ The first release.
   assistants) is not wrapped.
 - Builds for `netstandard2.0` (.NET Framework 4.6.2 or later) and `net8.0`, tested on .NET 8,
   .NET 10 and .NET Framework 4.8. Source-generated JSON: no trimming or Native AOT warnings.
-  The assembly is strong-named (public key token `d61ec0c6791b12dc`).
+  The assembly is strong-named (public key token `d61ec0c6791b12dc`). Its assembly version is
+  `0.1.0.0` and changes only with a minor release while the version is 0.x (and only with a major
+  release from 1.0), so a patch release needs no binding redirect; the file version is the whole
+  version.
 - Configuration from `NexaVoxaClientOptions` or the `NEXAVOXA_API_KEY` and `NEXAVOXA_BASE_URL`
   environment variables, with a 60-second timeout per attempt (`Timeout.InfiniteTimeSpan` for
-  none), two retries, default headers and an optional `HttpClient` of your own. `BaseUrl` must be
-  `https://` (`http://` only for localhost). `IsSandbox` tells a sandbox key (`nxa_test_...`)
-  from a live one, and `ToString()` masks the key.
+  none), two retries, default headers and an optional `HttpClient` of your own (on .NET Framework,
+  the client's own opens up to 100 connections to the API). `BaseUrl` must be `https://` (`http://`
+  only for localhost) and must not hold a user name or password (an `ArgumentException` that does
+  not repeat the address). `IsSandbox` tells a sandbox key (`nxa_test_...`) from a live one
+  (`nxa_...`), and `ToString()` shows only that prefix, never any of the key's secret characters.
 - Typed, immutable response records that keep fields this version does not know in
-  `AdditionalProperties`, with the HTTP status, headers and request id in `Response`.
+  `AdditionalProperties`, with the HTTP status, headers and request id in `Response`. Their
+  `ToString()` masks the secrets they carry: `WebhookEndpoint.Secret` (`whsec_...`),
+  `WebCallKey.PublicKey` (`pk_...`), `WebCall.Token` and `WebCallKey.TurnstileSecret` (`***`), and
+  the signature of `CallRecording.Url`.
+- Times as `DateTimeOffset?`, UTC when the API sends no offset. A time string this version cannot
+  read is `null` instead of failing the whole object or page (the Python and Node.js libraries
+  keep times as strings).
 - Request bodies that send only the properties you set; `null` is sent where the API takes it.
   Missing required fields throw `ArgumentException` before anything is sent.
 - Paging: `Page<T>` for one page at a time, and `...AutoPagingAsync` methods (and `await foreach`
   over a page) for every item.
 - An `Idempotency-Key` on every write, the same on every retry. A key of your own that is blank,
-  not printable ASCII, or given to a method that takes none, is refused before sending.
+  longer than 255 characters, has whitespace at either end, is not printable ASCII, or is given to
+  a method that takes none, is refused with `ArgumentException` before sending.
 - Retries only where they are safe, with exponential backoff, jitter and `Retry-After` (up to 60
   seconds; a longer one is thrown at once). Reads and deletes: connection errors, timeouts, 408,
   429, 500, 502, 503 and 504. Writes: 429, 503, 409 `idempotency_in_progress`, requests that never

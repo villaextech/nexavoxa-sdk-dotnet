@@ -35,10 +35,16 @@ dotnet add package NexaVoxa
 | Your app runs on | Supported |
 |---|---|
 | .NET 8 or later | Yes (the `net8.0` build, no dependencies) |
-| .NET 5–7, .NET Core 2.0–3.1 | Yes (the `netstandard2.0` build) |
+| .NET 5–7, .NET Core 2.0–3.1 | Builds and runs (the `netstandard2.0` build), untested; these are out of Microsoft support (see below) |
 | .NET Framework 4.7.2 or later | Yes (the `netstandard2.0` build) |
 | .NET Framework 4.6.2–4.7.1 | Works, but Microsoft recommends 4.7.2 or later for .NET Standard libraries |
 | .NET Framework 4.6.1 or earlier | No |
+
+On .NET 5–7 and .NET Core 2.0–3.1, the build warns, from the System.Text.Json 10 package the
+library depends on there: "System.Text.Json 10.0.x doesn't support net6.0 and has not been tested
+with it". A project that treats warnings as errors then fails to build. To build anyway, at your
+own risk, add `<SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>` to your
+project file; better, move to .NET 8 or later.
 
 Every change is tested on .NET 8, .NET 10 and .NET Framework 4.8. The assembly is strong-named
 (public key token `d61ec0c6791b12dc`), so strong-named .NET Framework apps can reference it.
@@ -455,6 +461,11 @@ the key, so a retry would run the write again. Check (for example with `Calls.Li
 you retry one yourself. `Calls.CreateBrowserAsync` has no Idempotency-Key, so it is retried only
 after a 429 or a connection that could not be opened.
 
+A timeout while the connection is still being opened counts as "may have been sent" (the safe
+direction: the client cannot tell it from a timeout after sending), so a browser call, or a write
+over 1 MiB such as a big upload, is not retried after one. The Python library tells the two apart
+and retries those.
+
 When the API sends `Retry-After` (as it does on a 429), the client waits that long. A wait over 60
 seconds is not waited: the exception is thrown at once, with `RetryAfter` set, for you to schedule
 the retry.
@@ -468,8 +479,9 @@ await client.Calls.GetAsync("call_abc", new RequestOptions { MaxRetries = 0 }); 
 
 Every POST and PATCH (except `Calls.CreateBrowserAsync`) is sent with an `Idempotency-Key`
 header. The library makes a random one per call and reuses it for that call's retries. Pass your
-own (printable ASCII, up to 255 characters) to make a write safe to repeat across process
-restarts, for example the id of the job that places a call:
+own (printable ASCII, up to 255 characters, with no space at either end; anything else is an
+`ArgumentException` before sending) to make a write safe to repeat across process restarts, for
+example the id of the job that places a call:
 
 ```csharp
 var call = await client.Calls.CreateAsync(
@@ -608,14 +620,22 @@ using var client = new NexaVoxaClient(new NexaVoxaClientOptions
 Console.WriteLine(client.IsSandbox); // true for a sandbox key (nxa_test_...); live keys start with plain nxa_
 ```
 
-`BaseUrl` must be `https://` (`http://` is allowed only for `localhost`, `127.0.0.1` and `[::1]`).
+`BaseUrl` must be `https://` (`http://` is allowed only for `localhost`, `127.0.0.1` and `[::1]`),
+with no user name or password in it: `https://user:password@host` is an `ArgumentException` whose
+message does not repeat the address.
 To send requests through your own `HttpClient` (a proxy, a handler of your own), pass it as the
 second argument: `new NexaVoxaClient(options, httpClient)`. The client sends absolute URLs and
 keeps its own timeout, so give the `HttpClient` an infinite `Timeout`; it is not disposed with the
-client. Without one, the client makes its own and disposes it in `Dispose`.
+client. Without one, the client makes its own and disposes it in `Dispose`. On .NET Framework that
+one opens up to 100 connections to the API at once (the platform's default is 2, which makes
+concurrent requests queue); give your own `HttpClientHandler` a `MaxConnectionsPerServer` too.
 
-The client keeps the key out of logs: `client.ToString()` shows it masked (`nxa_test_...`), and the
-key is not exposed by any property.
+The client keeps the key out of logs: `client.ToString()` shows only its kind (`nxa_test_...` or
+`nxa_...`), never any of its secret characters, and the key is not exposed by any property.
+Response objects do the same for the secrets they carry: `ToString()` shows
+`WebhookEndpoint.Secret` as `whsec_...`, `WebCallKey.PublicKey` as `pk_...`, `WebCall.Token` and
+`WebCallKey.TurnstileSecret` as `***`, and `CallRecording.Url` (a signed link) without its query.
+The properties themselves hold the whole value.
 
 ### Per-request options
 
@@ -731,7 +751,9 @@ using NexaVoxa.Models; // Agent, Call, CallCreateParams, Campaign, WebhookEvent,
 
 Responses are immutable records. They list the fields the API documents, and keep any field the
 API adds later in `AdditionalProperties` (a `JsonElement` per field name), so nothing is lost.
-Times are `DateTimeOffset` (a time the API sends without an offset is read as UTC). Fields whose
+Times are `DateTimeOffset?` (a time the API sends without an offset is read as UTC). A time
+string this version cannot read is `null` rather than an error, so one odd value never fails a
+whole object or page (the Python and Node.js libraries keep times as strings). Fields whose
 values form a set are strings, with the known values as constants: `CallStatus`, `CallDirection`,
 `CallOutcomes`, `DocumentStatus`, `WebhookDeliveryStatus`, `GreetingMode`, `RedactionMode` and
 `UsageGroupBy`.
@@ -740,7 +762,9 @@ values form a set are strings, with the known values as constants: `CallStatus`,
 
 This is version 0.1.0, the first release. It follows [semantic versioning](https://semver.org):
 while the version is 0.x, a minor release (0.2.0) may change the library's interface, and patch
-releases (0.1.1) only fix things. Changes are listed in [CHANGELOG.md](https://github.com/villaextech/nexavoxa-sdk-dotnet/blob/main/CHANGELOG.md).
+releases (0.1.1) only fix things. The assembly version changes only with a minor release while
+the version is 0.x, and only with a major release from 1.0 (0.1.0 and 0.1.1 are both assembly
+version 0.1.0.0), so a patch release needs no binding redirect. Changes are listed in [CHANGELOG.md](https://github.com/villaextech/nexavoxa-sdk-dotnet/blob/main/CHANGELOG.md).
 
 ## License
 
