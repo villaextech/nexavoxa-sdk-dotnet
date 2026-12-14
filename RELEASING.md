@@ -169,3 +169,10 @@ not send. So a new API operation cannot ship without a library update.
 2. Run the tests. When a contract test fails, add the missing operation or field to the library,
    with tests, before releasing.
 3. The Python and Node.js libraries keep their own copies of the document: update them too.
+
+Every day, `.github/workflows/spec-drift.yml` compares `spec/openapi.json` with the document the
+live API serves. When they differ, it opens one issue, "The live API's spec differs from
+spec/openapi.json", that lists the operations and schemas that changed. It updates that issue
+each day, and closes it when the copies match again. GitHub switches scheduled workflows off after
+60 days without activity in a public repository; if that happens, switch it back on in the Actions
+tab. Run it by hand there too ("Run workflow") after an API release.
