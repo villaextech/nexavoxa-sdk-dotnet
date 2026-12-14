@@ -5,7 +5,7 @@ namespace NexaVoxa.Core;
 /// <summary>The settings every NexaVoxa library shares (the Python and Node.js ones too).</summary>
 internal static class Constants
 {
-    public const string LibraryVersion = "0.1.0";
+    public const string LibraryVersion = "0.1.1";
     public const string UserAgent = "nexavoxa-dotnet/" + LibraryVersion;
 
     public const string DefaultBaseUrl = "https://api.nexavoxa.com";

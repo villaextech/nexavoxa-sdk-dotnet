@@ -760,7 +760,7 @@ values form a set are strings, with the known values as constants: `CallStatus`,
 
 ## Versioning
 
-This is version 0.1.0, the first release. It follows [semantic versioning](https://semver.org):
+This is version 0.1.1. It follows [semantic versioning](https://semver.org):
 while the version is 0.x, a minor release (0.2.0) may change the library's interface, and patch
 releases (0.1.1) only fix things. The assembly version changes only with a minor release while
 the version is 0.x, and only with a major release from 1.0 (0.1.0 and 0.1.1 are both assembly
