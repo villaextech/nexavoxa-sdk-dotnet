@@ -5,6 +5,17 @@ All notable changes to the `NexaVoxa` NuGet package. The format follows
 [semantic versioning](https://semver.org): while the major version is 0, a minor release can
 change the library's interface, and a patch release never does.
 
+## 0.1.1 - Unreleased
+
+### Security
+
+- `System.Text.Json` (the one dependency, on `netstandard2.0` only: .NET Framework and other
+  .NET Standard apps) goes from 10.0.15 to 10.0.16. 10.0.15 has two high-severity
+  denial-of-service advisories, CVE-2026-128145 (GHSA-jhxf-6qff-p2jg) and CVE-2026-136570
+  (GHSA-mr7c-36pq-2g89), and NuGet's audit flags it in every build that uses this library. Apps
+  on `net8.0` or later use the runtime's own copy and are not affected by this package. They get
+  the fix from the .NET runtime's servicing updates.
+
 ## 0.1.0 - 2026-12-08
 
 The first release.
