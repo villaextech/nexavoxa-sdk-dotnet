@@ -5,6 +5,50 @@ All notable changes to the `NexaVoxa` NuGet package. The format follows
 [semantic versioning](https://semver.org): while the major version is 0, a minor release can
 change the library's interface, and a patch release never does.
 
+## 0.2.0 - 2026-12-23
+
+The client now covers every operation of the live API: 85 methods, up from 56 (`POST /v1/mcp`, for
+AI assistants, is still not wrapped).
+
+### Added
+
+- Live calls. `Calls.StreamEventsAsync` follows a call as it happens
+  (`GET /v1/calls/{call_id}/events`, a `text/event-stream`) as an `IAsyncEnumerable<CallEvent>`:
+  everything since the call began, then each event as it comes, until `call.ended`. When the
+  stream closes (the API closes it after an hour) or drops first, it connects again with
+  `Last-Event-ID` and carries on after the last event; it gives up after `MaxRetries` reconnects
+  in a row that receive nothing. `Calls.EndAsync`, `MuteAsync`, `UnmuteAsync`, `SayAsync` and
+  `TransferAsync` steer a live call and return a `CallAction`.
+- Phone numbers: `PhoneNumbers.GetAsync`, `UpdateAsync` (a name, and the inbound config webhook
+  that picks the agent for each inbound call), `DeleteAsync`, `UnassignAsync`,
+  `RotateInboundConfigSecretAsync` and `TestInboundConfigAsync`. `PhoneNumber` gains
+  `InboundConfigUrl`, `InboundConfigLastError`, `InboundConfigLastErrorAt` and
+  `InboundConfigSecret`, which `ToString()` shows as `whsec_...`.
+- `client.SipTrunks`: `ListAsync`, `CreateAsync`, `GetAsync` and `DeleteAsync` for outbound SIP
+  trunks.
+- `client.Contacts`: `ListAsync` (and `ListAutoPagingAsync`), `CreateAsync`, `GetAsync`,
+  `UpdateAsync` and `DeleteAsync`.
+- `client.Messages`: `ListAsync` (and `ListAutoPagingAsync`), `SendAsync`, `GetAsync` and
+  `GetOptOutStatusAsync` for text messages.
+- `client.Conversations`: `ListAsync` (and `ListAutoPagingAsync`), `GetAsync` (a conversation with
+  one page of its items), `ListItemsAutoPagingAsync` (every item), `MarkReadAsync` and
+  `ReplyAsync`. Conversations and their items page by the place the API sends
+  (`next_starting_after`), not by an id.
+- Constants for the new values: `CallEventType`, `MuteTarget`, `ContactStatus`, `MessageChannel`,
+  `MessageDirection`, `MessageStatus` and `ConversationItemType`.
+
+### Changed
+
+- `spec/openapi.json` is the live API's document as of this release. Every operation also takes an
+  optional `X-NexaVoxa-Version` header (send it in `DefaultHeaders` or `ExtraHeaders`) and can
+  answer 400 `invalid_version` or `unsupported_version`.
+- A 409 `idempotency_result_unknown` (an earlier try with the same Idempotency-Key may have taken
+  effect) is documented: it is never retried and is thrown as a `ConflictException` whose `Code`
+  says so. Check whether the action happened, and if it did not, send it again with a new key. The
+  README's Retries section says how.
+- The assembly version is `0.2.0.0` (a minor release). A strong-named or .NET Framework app built
+  against 0.1.x picks it up with a rebuild or a binding redirect.
+
 ## 0.1.1 - 2026-12-14
 
 ### Security

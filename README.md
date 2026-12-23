@@ -1,14 +1,16 @@
 # NexaVoxa .NET SDK
 
 The official .NET library for the [NexaVoxa](https://nexavoxa.com) API: voice agents that make and
-answer phone calls, browser calls, call campaigns, phone numbers, knowledge bases, webhooks and
-billing. It covers every operation of the public REST API. It runs on .NET 8 or later and, through
+answer phone calls, browser calls, live call controls and events, call campaigns, phone numbers,
+SIP trunks, contacts, text messages, conversations, knowledge bases, webhooks and billing. It covers
+every operation of the public REST API. It runs on .NET 8 or later and, through
 its `netstandard2.0` build, on .NET Framework 4.6.2 or later. Its only dependency on .NET Framework
 is `System.Text.Json`; on .NET 8 or later it has none. JSON is read with source-generated
 metadata, so the library builds with no trimming or Native AOT warnings.
 
 - typed requests and responses, with `async` methods that take a `CancellationToken`;
 - lists that page themselves (`await foreach`);
+- a live call's events as an `IAsyncEnumerable`, reconnecting by itself until the call ends;
 - automatic retries with backoff, honouring `Retry-After`;
 - an `Idempotency-Key` on every write, reused on each retry. A write is retried only when the
   API refused it or never received it, or when a timed-out request can be replayed safely by its
@@ -83,8 +85,9 @@ pool of connections. With dependency injection, register it as a singleton.
 ## Resources
 
 Methods are PascalCase with an `Async` suffix, and grouped by resource: `client.Agents`,
-`client.Calls`, `client.Campaigns`, `client.PhoneNumbers`, `client.KnowledgeBases`,
-`client.Webhooks` and `client.Billing`. Request bodies are classes named `...Params` in
+`client.Calls`, `client.Campaigns`, `client.PhoneNumbers`, `client.SipTrunks`, `client.Contacts`,
+`client.Messages`, `client.Conversations`, `client.KnowledgeBases`, `client.Webhooks` and
+`client.Billing`. Request bodies are classes named `...Params` in
 `NexaVoxa.Models` whose properties map to the API's fields (`AgentId` is `agent_id`). Every method
 also takes [`RequestOptions`](#per-request-options) and a `CancellationToken`, last.
 
@@ -190,6 +193,56 @@ A web page can also start one with a publishable key and no API key
 (`POST /v1/calls/web/browser`). `client.Calls.CreateBrowserAsync` sends that request without your
 API key, for testing a key's settings from a server; set `Origin` to an origin the key allows.
 
+#### Live calls
+
+Follow a call as it happens. `StreamEventsAsync` starts with everything since the call began,
+then gives each event as it comes, and ends after `call.ended`:
+
+```csharp
+await foreach (var e in client.Calls.StreamEventsAsync(call.Id))
+{
+    switch (e.Event)
+    {
+        case CallEventType.Transcript:
+            Console.WriteLine($"{e.Data!["role"].GetString()}: {e.Data["text"].GetString()}");
+            break;
+        case CallEventType.CallEnded:
+            Console.WriteLine($"ended: {e.Data!["status"].GetString()}");
+            break;
+        // agent.state, tool.started, tool.finished, mute.changed, call.transfer, command.result,
+        // and kinds added later: skip what you don't use.
+    }
+}
+```
+
+The API closes the stream after an hour, and a connection can drop: the library then connects
+again with `Last-Event-ID` and carries on after the last event it got. To resume later yourself,
+pass the last `CallEvent.Id` you handled as `lastEventId`. A call that is over (its events are
+kept 15 minutes) is a `ConflictException` with code `call_not_live`. See [Timeouts](#timeouts) for
+how long the stream may stay silent.
+
+Steer a live call from anywhere, while the call runs:
+
+```csharp
+await client.Calls.SayAsync(call.Id, new CallSayParams { Text = "One moment while I check that for you." });
+await client.Calls.MuteAsync(call.Id, new CallMuteParams { Target = MuteTarget.Caller }); // or no body: mute the agent
+await client.Calls.UnmuteAsync(call.Id, new CallMuteParams { Target = MuteTarget.Caller });
+await client.Calls.TransferAsync(call.Id, new CallTransferParams
+{
+    To = "+14155550199", // or a SIP address
+    Message = "I'll put you through to the billing team now.",
+});
+await client.Calls.SayAsync(call.Id, new CallSayParams { Text = "Thanks for calling. Goodbye!", EndAfter = true });
+await client.Calls.EndAsync(call.Id); // hang up at once
+```
+
+Each returns a `CallAction` once the agent has the command: `Status` is `done` for a mute or
+unmute and `started` for the others, whose results come as `command.result` and `call.transfer`
+events. A call that is over is a `ConflictException` with code `call_not_live`; `agent_muted`
+means the agent was asked to speak while muted. A `504 agent_timeout` (the agent did not answer
+within five seconds and may still do it) is thrown, not retried: send it again with the same
+`IdempotencyKey`, and the agent still does it only once.
+
 ### Campaigns
 
 ```csharp
@@ -258,6 +311,119 @@ await client.PhoneNumbers.AssignAsync(registered.Id, new PhoneNumberAssignParams
 // Text replies to your numbers:
 var status = await client.PhoneNumbers.GetReplyStatusAsync(new[] { "+14155550102" });
 await client.PhoneNumbers.EnableRepliesAsync(registered.Id);
+
+var number = await client.PhoneNumbers.GetAsync("+14155550102"); // its id (ST_...) or the number itself
+
+// Ask your server which agent answers each inbound call, and with what variables:
+var hooked = await client.PhoneNumbers.UpdateAsync(number.Id, new PhoneNumberUpdateParams
+{
+    InboundConfigUrl = "https://api.example.com/nexavoxa/inbound",
+});
+// hooked.InboundConfigSecret (whsec_...) signs those requests. It is returned only the first time
+// the URL is set, and by RotateInboundConfigSecretAsync: store it.
+var test = await client.PhoneNumbers.TestInboundConfigAsync(number.Id); // a signed sample call, no real call
+Console.WriteLine($"{test.Ok} {test.AgentId} {test.Error}");
+await client.PhoneNumbers.RotateInboundConfigSecretAsync(number.Id);
+
+await client.PhoneNumbers.UnassignAsync(number.Id); // stop answering it, keep the number
+await client.PhoneNumbers.DeleteAsync(number.Id); // remove it from NexaVoxa (your carrier still bills it)
+```
+
+### SIP trunks
+
+The outbound trunks your agents call out on:
+
+```csharp
+var trunk = await client.SipTrunks.CreateAsync(new SipTrunkCreateParams
+{
+    Name = "Main line",
+    Address = "example.pstn.twilio.com",
+    PhoneNumber = "+14155550100",
+    AuthUsername = "nexavoxa",
+    AuthPassword = Environment.GetEnvironmentVariable("SIP_TRUNK_PASSWORD"), // never returned
+});
+
+await client.Calls.CreateAsync(new CallCreateParams { AgentId = 42, To = "+14155550123", FromTrunkId = trunk.Id });
+
+var trunks = await client.SipTrunks.ListAsync(); // without FromTrunkId, calls use the first one
+var one = await client.SipTrunks.GetAsync(trunk.Id); // HasPassword says whether one is set
+await client.SipTrunks.DeleteAsync(trunk.Id);
+```
+
+### Contacts
+
+Everyone who called, texted or wrote to you, and everyone you added:
+
+```csharp
+var contact = await client.Contacts.CreateAsync(new ContactCreateParams
+{
+    Phone = "+14155550123",
+    Name = "Maria Lopez",
+    Tags = new[] { "cleaning" },
+});
+// contact.Created is false when you already had them: the contact comes back unchanged.
+
+await client.Contacts.UpdateAsync(contact.Id, new ContactUpdateParams { Status = ContactStatus.Customer });
+var full = await client.Contacts.GetAsync(contact.Id); // with Notes
+
+await foreach (var c in client.Contacts.ListAutoPagingAsync(new ContactListParams { Search = "maria" }))
+{
+    Console.WriteLine($"{c.Id} {c.DisplayName} {c.SmsOptedOut}");
+}
+
+await client.Contacts.DeleteAsync(contact.Id); // with their messages and notes, for good
+```
+
+### Messages
+
+Text messages, sent from the Twilio number you connected:
+
+```csharp
+var sent = await client.Messages.SendAsync(
+    new MessageSendParams { To = "+14155550123", Body = "Hi Maria, your cleaning is on Tuesday at 3pm." },
+    new RequestOptions { IdempotencyKey = "reminder-981-sms" }); // a retry can't text them twice
+Console.WriteLine($"{sent.Id} {sent.Status}"); // queued, then sent, delivered or failed
+
+var now = await client.Messages.GetAsync(sent.Id);
+if (now.Status == MessageStatus.Failed)
+{
+    Console.WriteLine($"{now.Error?.Code} {now.Error?.Message}"); // Twilio's code, our message
+}
+
+var stop = await client.Messages.GetOptOutStatusAsync("+14155550123"); // OptedOut after they replied STOP
+await foreach (var m in client.Messages.ListAutoPagingAsync(new MessageListParams { Direction = MessageDirection.Inbound }))
+{
+    Console.WriteLine($"{m.From}: {m.Body}");
+}
+```
+
+Someone who replied STOP is not texted: `SendAsync` throws a `ConflictException` with code
+`recipient_opted_out`. A text Twilio refuses comes back with `Status` `failed` and the reason in
+`Error`. With a sandbox key nothing is sent or stored.
+
+### Conversations
+
+Everything between you and one contact (texts, website chat, Facebook and Instagram messages,
+calls, missed calls and notes). A conversation's id is its contact's id:
+
+```csharp
+await foreach (var c in client.Conversations.ListAutoPagingAsync()) // newest activity first
+{
+    Console.WriteLine($"{c.Contact?.DisplayName}: {c.UnreadCount} unread, {c.LastItem?.Preview}");
+}
+
+var conversation = await client.Conversations.GetAsync(contact.Id); // with a page of Items
+await foreach (var item in client.Conversations.ListItemsAutoPagingAsync(contact.Id)) // every item, newest first
+{
+    if (item.Type == ConversationItemType.Message)
+    {
+        Console.WriteLine($"{item.Message!.Direction}: {item.Message.Body}");
+    }
+}
+
+// On the channel they last wrote on, or the one you name (see conversation.ReplyChannels):
+var reply = await client.Conversations.ReplyAsync(contact.Id, new ConversationReplyParams { Body = "Great, see you on Tuesday." });
+await client.Conversations.MarkReadAsync(contact.Id, new ConversationReadParams { UpTo = conversation.ReadUpTo });
 ```
 
 ### Knowledge bases
@@ -337,9 +503,11 @@ Console.WriteLine(link.Url);
 ## Paging
 
 Lists that page (`Agents.ListAsync`, `Calls.ListAsync`, `Campaigns.ListAsync`,
-`Campaigns.ListResultsAsync`, `KnowledgeBases.ListAsync`, `KnowledgeBases.Documents.ListAsync`,
+`Campaigns.ListResultsAsync`, `Contacts.ListAsync`, `Messages.ListAsync`,
+`Conversations.ListAsync`, `KnowledgeBases.ListAsync`, `KnowledgeBases.Documents.ListAsync`,
 `Webhooks.ListDeliveriesAsync`) return a `Page<T>`, and each has an `...AutoPagingAsync` twin
-that returns every item of every page:
+that returns every item of every page. A conversation's items come a page at a time in
+`Conversations.GetAsync`, and all of them from `Conversations.ListItemsAutoPagingAsync`:
 
 ```csharp
 // One page:
@@ -367,8 +535,10 @@ await foreach (var p in page.IteratePagesAsync())
 }
 ```
 
-The cursor is sent as `starting_after` for you. The other lists (`Agents.ListTemplatesAsync`,
-`Agents.WebKeys.ListAsync`, `PhoneNumbers.ListAsync`, `PhoneNumbers.SearchAvailableAsync`,
+The cursor is sent as `starting_after` for you: the last item's id, or for conversations (and
+their items) the `next_starting_after` the API sent, which is a place in the list rather than an
+id. The other lists (`Agents.ListTemplatesAsync`, `Agents.WebKeys.ListAsync`,
+`PhoneNumbers.ListAsync`, `PhoneNumbers.SearchAvailableAsync`, `SipTrunks.ListAsync`,
 `Webhooks.ListAsync`, `Webhooks.ListEventTypesAsync`) come back whole, as one object with a
 `Data` list (and, for webhook lists, `Events`).
 
@@ -456,15 +626,37 @@ them or never received them, or when a request that timed out can be safely repl
 - a timeout or a dropped connection, only when the body is at most 1 MiB: the API then answers the
   retry from the first attempt instead of running it again.
 
-A 500, 502 or 504 on a write is thrown, not retried: the API does not keep a failed answer against
-the key, so a retry would run the write again. Check (for example with `Calls.ListAsync`) before
-you retry one yourself. `Calls.CreateBrowserAsync` has no Idempotency-Key, so it is retried only
-after a 429 or a connection that could not be opened.
+A 500, 502 or 504 on a write is thrown, not retried: the write may have happened. Any 409 other
+than `idempotency_in_progress` is thrown as a `ConflictException` too, never retried. In particular
+`idempotency_result_unknown` means an earlier attempt with the same key started and failed after
+it may have taken effect (a 500 or 502, or no answer at all), so the API ran nothing this time, and
+a retry with that key would only get the same 409. `Calls.CreateBrowserAsync` has no
+Idempotency-Key, so it is retried only after a 429 or a connection that could not be opened.
+
+**On a 500 or 502, or a 409 `idempotency_result_unknown`: check whether the action happened.** Look
+for what the request would have made: `Calls.ListAsync` with `To` for a call, `Messages.ListAsync`
+for a text, `PhoneNumbers.ListAsync` for a number, and so on. **If it did not happen, send it again
+with a new `IdempotencyKey`.**
+
+```csharp
+try
+{
+    await client.Messages.SendAsync(body, new RequestOptions { IdempotencyKey = key });
+}
+catch (ConflictException e) when (e.Code == "idempotency_result_unknown")
+{
+    // Look for the text with Messages.ListAsync; if it is not there, send it with a new key.
+}
+```
 
 A timeout while the connection is still being opened counts as "may have been sent" (the safe
 direction: the client cannot tell it from a timeout after sending), so a browser call, or a write
 over 1 MiB such as a big upload, is not retried after one. The Python library tells the two apart
 and retries those.
+
+`Calls.StreamEventsAsync` connects like a read (retried after a 429 `stream_limit`, a 503 and the
+rest), and reconnects by itself when the stream closes or drops before `call.ended`. It gives up,
+with `ApiConnectionException`, after `MaxRetries` reconnects in a row that received nothing.
 
 When the API sends `Retry-After` (as it does on a 429), the client waits that long. A wait over 60
 seconds is not waited: the exception is thrown at once, with `RetryAfter` set, for you to schedule
@@ -496,8 +688,10 @@ same key and the same body. The same key with a different body is refused with a
 `idempotency_key_reused`. Uploads sent with your own key are built byte for byte the same each
 time, so they replay too. What the API does not keep: an answer of 5xx, 429, 401, 402 or 403 (the
 same key then runs the request again), and anything for a body over 1 MiB (see
-[Limits](#limits)). A key on a method that takes none (a GET or DELETE, or the browser call) is an
-`ArgumentException`.
+[Limits](#limits)). A key whose first request failed after it may have taken effect (a 500 or
+502, or no answer) gets a 409 `idempotency_result_unknown` for 24 hours: check, then use a new key
+(see [Retries](#retries)). A key on a method that takes none (a GET or DELETE, or the browser call)
+is an `ArgumentException`.
 
 ## Limits
 
@@ -590,6 +784,9 @@ await client.KnowledgeBases.Documents.UploadAsync(
 `Timeout.InfiniteTimeSpan` means no timeout. Other values must be from 0 to `int.MaxValue`
 milliseconds (about 24.8 days); anything else is an `ArgumentOutOfRangeException`.
 
+On `Calls.StreamEventsAsync`, the timeout is how long the stream may stay silent before the
+library reconnects. The API sends a keep-alive every 15 seconds, so keep it longer than that.
+
 To cancel a request, pass a `CancellationToken`; the call then throws
 `OperationCanceledException` (also while it waits to retry):
 
@@ -620,6 +817,11 @@ using var client = new NexaVoxaClient(new NexaVoxaClientOptions
 Console.WriteLine(client.IsSandbox); // true for a sandbox key (nxa_test_...); live keys start with plain nxa_
 ```
 
+Each API key is pinned to the API version that was current when it was made. To choose one for
+every request, send it in `DefaultHeaders` as `["X-NexaVoxa-Version"] = "2026-09-01"` (or per
+request in `ExtraHeaders`); see
+[Versions and changes](https://nexavoxa.com/help/integrations/platforms/versions).
+
 `BaseUrl` must be `https://` (`http://` is allowed only for `localhost`, `127.0.0.1` and `[::1]`),
 with no user name or password in it: `https://user:password@host` is an `ArgumentException` whose
 message does not repeat the address.
@@ -633,7 +835,8 @@ concurrent requests queue); give your own `HttpClientHandler` a `MaxConnectionsP
 The client keeps the key out of logs: `client.ToString()` shows only its kind (`nxa_test_...` or
 `nxa_...`), never any of its secret characters, and the key is not exposed by any property.
 Response objects do the same for the secrets they carry: `ToString()` shows
-`WebhookEndpoint.Secret` as `whsec_...`, `WebCallKey.PublicKey` as `pk_...`, `WebCall.Token` and
+`WebhookEndpoint.Secret` and `PhoneNumber.InboundConfigSecret` as `whsec_...`,
+`WebCallKey.PublicKey` as `pk_...`, `WebCall.Token` and
 `WebCallKey.TurnstileSecret` as `***`, and `CallRecording.Url` (a signed link) without its query.
 The properties themselves hold the whole value.
 
@@ -699,6 +902,12 @@ Every public operation of the API and the method that calls it. Every method end
 | `PATCH /v1/calls/{call_id}/outcome` | `client.Calls.SetOutcomeAsync(callId, body)` |
 | `POST /v1/calls/web` | `client.Calls.CreateWebAsync(body)` |
 | `POST /v1/calls/web/browser` | `client.Calls.CreateBrowserAsync(body)` (publishable key, no API key) |
+| `GET /v1/calls/{call_id}/events` | `client.Calls.StreamEventsAsync(callId, lastEventId?)` (an event stream) |
+| `POST /v1/calls/{call_id}/end` | `client.Calls.EndAsync(callId)` |
+| `POST /v1/calls/{call_id}/mute` | `client.Calls.MuteAsync(callId, body?)` |
+| `POST /v1/calls/{call_id}/unmute` | `client.Calls.UnmuteAsync(callId, body?)` |
+| `POST /v1/calls/{call_id}/say` | `client.Calls.SayAsync(callId, body)` |
+| `POST /v1/calls/{call_id}/transfer` | `client.Calls.TransferAsync(callId, body)` |
 | `POST /v1/campaigns` | `client.Campaigns.CreateAsync(body)` |
 | `GET /v1/campaigns` | `client.Campaigns.ListAsync(query?)` (pages) |
 | `GET /v1/campaigns/{campaign_id}` | `client.Campaigns.GetAsync(campaignId)` |
@@ -715,6 +924,29 @@ Every public operation of the API and the method that calls it. Every method end
 | `POST /v1/phone-numbers/{number_id}/assign` | `client.PhoneNumbers.AssignAsync(numberId, body)` |
 | `GET /v1/phone-numbers/replies` | `client.PhoneNumbers.GetReplyStatusAsync(numbers)` |
 | `POST /v1/phone-numbers/{number_id}/enable-replies` | `client.PhoneNumbers.EnableRepliesAsync(numberId)` |
+| `GET /v1/phone-numbers/{number_id}` | `client.PhoneNumbers.GetAsync(numberId)` |
+| `PATCH /v1/phone-numbers/{number_id}` | `client.PhoneNumbers.UpdateAsync(numberId, body)` |
+| `DELETE /v1/phone-numbers/{number_id}` | `client.PhoneNumbers.DeleteAsync(numberId)` |
+| `POST /v1/phone-numbers/{number_id}/unassign` | `client.PhoneNumbers.UnassignAsync(numberId)` |
+| `POST /v1/phone-numbers/{number_id}/inbound-config/rotate-secret` | `client.PhoneNumbers.RotateInboundConfigSecretAsync(numberId)` |
+| `POST /v1/phone-numbers/{number_id}/inbound-config/test` | `client.PhoneNumbers.TestInboundConfigAsync(numberId, body?)` |
+| `GET /v1/sip-trunks` | `client.SipTrunks.ListAsync()` |
+| `POST /v1/sip-trunks` | `client.SipTrunks.CreateAsync(body)` |
+| `GET /v1/sip-trunks/{trunk_id}` | `client.SipTrunks.GetAsync(trunkId)` |
+| `DELETE /v1/sip-trunks/{trunk_id}` | `client.SipTrunks.DeleteAsync(trunkId)` |
+| `GET /v1/contacts` | `client.Contacts.ListAsync(query?)` (pages) |
+| `POST /v1/contacts` | `client.Contacts.CreateAsync(body)` |
+| `GET /v1/contacts/{contact_id}` | `client.Contacts.GetAsync(contactId)` |
+| `PATCH /v1/contacts/{contact_id}` | `client.Contacts.UpdateAsync(contactId, body)` |
+| `DELETE /v1/contacts/{contact_id}` | `client.Contacts.DeleteAsync(contactId)` |
+| `GET /v1/messages` | `client.Messages.ListAsync(query?)` (pages) |
+| `POST /v1/messages` | `client.Messages.SendAsync(body)` |
+| `GET /v1/messages/opt-out-status` | `client.Messages.GetOptOutStatusAsync(number)` |
+| `GET /v1/messages/{message_id}` | `client.Messages.GetAsync(messageId)` |
+| `GET /v1/conversations` | `client.Conversations.ListAsync(query?)` (pages) |
+| `GET /v1/conversations/{conversation_id}` | `client.Conversations.GetAsync(conversationId, query?)` (its items page: `ListItemsAutoPagingAsync`) |
+| `POST /v1/conversations/{conversation_id}/read` | `client.Conversations.MarkReadAsync(conversationId, body?)` |
+| `POST /v1/conversations/{conversation_id}/reply` | `client.Conversations.ReplyAsync(conversationId, body)` |
 | `POST /v1/knowledge-bases` | `client.KnowledgeBases.CreateAsync(body)` |
 | `GET /v1/knowledge-bases` | `client.KnowledgeBases.ListAsync(query?)` (pages) |
 | `GET /v1/knowledge-bases/{kb_id}` | `client.KnowledgeBases.GetAsync(kbId)` |
@@ -755,16 +987,17 @@ Times are `DateTimeOffset?` (a time the API sends without an offset is read as U
 string this version cannot read is `null` rather than an error, so one odd value never fails a
 whole object or page (the Python and Node.js libraries keep times as strings). Fields whose
 values form a set are strings, with the known values as constants: `CallStatus`, `CallDirection`,
-`CallOutcomes`, `DocumentStatus`, `WebhookDeliveryStatus`, `GreetingMode`, `RedactionMode` and
-`UsageGroupBy`.
+`CallOutcomes`, `CallEventType`, `MuteTarget`, `ContactStatus`, `MessageChannel`,
+`MessageDirection`, `MessageStatus`, `ConversationItemType`, `DocumentStatus`,
+`WebhookDeliveryStatus`, `GreetingMode`, `RedactionMode` and `UsageGroupBy`.
 
 ## Versioning
 
-This is version 0.1.1. It follows [semantic versioning](https://semver.org):
-while the version is 0.x, a minor release (0.2.0) may change the library's interface, and patch
-releases (0.1.1) only fix things. The assembly version changes only with a minor release while
-the version is 0.x, and only with a major release from 1.0 (0.1.0 and 0.1.1 are both assembly
-version 0.1.0.0), so a patch release needs no binding redirect. Changes are listed in [CHANGELOG.md](https://github.com/villaextech/nexavoxa-sdk-dotnet/blob/main/CHANGELOG.md).
+This is version 0.2.0. It follows [semantic versioning](https://semver.org):
+while the version is 0.x, a minor release (0.3.0) may change the library's interface, and patch
+releases (0.2.1) only fix things. The assembly version changes only with a minor release while
+the version is 0.x, and only with a major release from 1.0 (0.2.0 and 0.2.1 are both assembly
+version 0.2.0.0), so a patch release needs no binding redirect. Changes are listed in [CHANGELOG.md](https://github.com/villaextech/nexavoxa-sdk-dotnet/blob/main/CHANGELOG.md).
 
 ## License
 
