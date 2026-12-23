@@ -33,7 +33,9 @@ internal enum RequestKind
 /// when it never reached the API (the connection could not be made); after a timeout or a
 /// dropped connection, only when it carries a key and its body is at most 1 MiB, so that the API
 /// answers the retry from its record. A 500, 502 or 504 on a write is raised, not retried: the
-/// write may have happened.</item>
+/// write may have happened. So is every other 409: <c>idempotency_result_unknown</c> means an
+/// earlier try with the same key started and may have taken effect, so the API runs nothing and
+/// the caller must check what happened, then send again with a new key.</item>
 /// <item><c>Calls.CreateBrowserAsync</c> cannot carry a key: it is retried only when it never
 /// reached the API, or on 429.</item>
 /// <item>A <c>Retry-After</c> longer than 60 seconds is not waited for: the error is raised at

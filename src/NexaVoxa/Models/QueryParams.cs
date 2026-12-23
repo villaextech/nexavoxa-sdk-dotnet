@@ -155,6 +155,91 @@ public sealed class WebhookDeliveryListParams : PageParams
     }
 }
 
+/// <summary>Filters and paging for your contacts. Filters combine, and apply to every page.</summary>
+public sealed class ContactListParams : PageParams
+{
+    /// <summary>Start after the contact with this id.</summary>
+    public long? StartingAfter { get; set; }
+
+    /// <summary>Part of a name, an email address or a tag, or at least three digits of the number.</summary>
+    public string? Search { get; set; }
+
+    /// <summary>Only contacts with this status: <c>new</c>, <c>active</c>, <c>customer</c> or <c>lost</c> (see <see cref="ContactStatus"/>).</summary>
+    public string? Status { get; set; }
+
+    /// <summary>Also list website-chat visitors who left neither a number nor an email address (the API's default is false).</summary>
+    public bool? IncludeVisitors { get; set; }
+
+    internal override string? StartingAfterText => Text(StartingAfter);
+
+    private protected override IEnumerable<KeyValuePair<string, object?>> Filters()
+    {
+        yield return Pair("search", Search);
+        yield return Pair("status", Status);
+        yield return Pair("include_visitors", IncludeVisitors);
+    }
+}
+
+/// <summary>Filters and paging for your text messages. Filters combine, and apply to every page.</summary>
+public sealed class MessageListParams : PageParams
+{
+    /// <summary>Start after the message with this id.</summary>
+    public long? StartingAfter { get; set; }
+
+    /// <summary>Only texts to or from this person (E.164, e.g. <c>+14155550123</c>).</summary>
+    public string? Number { get; set; }
+
+    /// <summary><c>inbound</c> (texts you received) or <c>outbound</c> (texts you sent); see <see cref="MessageDirection"/>.</summary>
+    public string? Direction { get; set; }
+
+    /// <summary>
+    /// Only texts with this status: <c>received</c>, <c>queued</c>, <c>sent</c>,
+    /// <c>delivered</c> or <c>failed</c> (see <see cref="MessageStatus"/>).
+    /// </summary>
+    public string? Status { get; set; }
+
+    /// <summary>Only texts sent or received after this time.</summary>
+    public DateTimeOffset? CreatedAfter { get; set; }
+
+    /// <summary>Only texts sent or received before this time.</summary>
+    public DateTimeOffset? CreatedBefore { get; set; }
+
+    internal override string? StartingAfterText => Text(StartingAfter);
+
+    private protected override IEnumerable<KeyValuePair<string, object?>> Filters()
+    {
+        yield return Pair("number", Number);
+        yield return Pair("direction", Direction);
+        yield return Pair("status", Status);
+        yield return Pair("created_after", CreatedAfter);
+        yield return Pair("created_before", CreatedBefore);
+    }
+}
+
+/// <summary>Paging through your conversations.</summary>
+public sealed class ConversationListParams : PageParams
+{
+    /// <summary>
+    /// Start after this place in the list: a page's <c>NextStartingAfter</c>, as it was sent (it
+    /// is not a conversation's id). The library does this for you when it pages.
+    /// </summary>
+    public string? StartingAfter { get; set; }
+
+    internal override string? StartingAfterText => StartingAfter;
+}
+
+/// <summary>Paging through what is in a conversation.</summary>
+public sealed class ConversationItemListParams : PageParams
+{
+    /// <summary>
+    /// Start after this place: the <see cref="ConversationItemList.NextStartingAfter"/> of the
+    /// page before, as it was sent.
+    /// </summary>
+    public string? StartingAfter { get; set; }
+
+    internal override string? StartingAfterText => StartingAfter;
+}
+
 /// <summary>Which numbers to look for.</summary>
 public sealed class AvailableNumberSearchParams : QueryParams
 {

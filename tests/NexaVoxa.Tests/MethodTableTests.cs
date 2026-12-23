@@ -37,7 +37,20 @@ public class MethodTableTests
         public string? Body { get; }
     }
 
+    private const string Ended =
+        "id: 7-0\nevent: call.ended\ndata: {\"id\":\"7-0\",\"object\":\"event\",\"event\":\"call.ended\",\"call_id\":\"call_1\",\"data\":{\"status\":\"completed\"}}\n\n";
+
     private static async Task<object> Box<T>(Task<T> task) => (await task)!;
+
+    private static async Task<object> First<T>(IAsyncEnumerable<T> items)
+    {
+        await foreach (var item in items)
+        {
+            return item!;
+        }
+
+        throw new InvalidOperationException("The stream ended with no item.");
+    }
 
     private static readonly Case[] Cases =
     {
@@ -64,6 +77,14 @@ public class MethodTableTests
         new("calls.create_web", "/v1/calls/web", "{\"id\":\"call_2\"}", c => Box(c.Calls.CreateWebAsync(new WebCallCreateParams { AgentId = 1 })), "{\"agent_id\":1}"),
         new("calls.create_browser", "/v1/calls/web/browser", "{\"id\":\"call_3\"}", c => Box(c.Calls.CreateBrowserAsync(new BrowserCallCreateParams { PublicKey = "pk_1", TurnstileToken = null })), "{\"public_key\":\"pk_1\",\"turnstile_token\":null}"),
 
+        // Live calls
+        new("calls.events", "/v1/calls/call_1/events", Ended, c => First(c.Calls.StreamEventsAsync("call_1"))),
+        new("calls.end", "/v1/calls/call_1/end", "{\"id\":\"cmd_1\",\"object\":\"call_action\"}", c => Box(c.Calls.EndAsync("call_1"))),
+        new("calls.mute", "/v1/calls/call_1/mute", "{\"id\":\"cmd_2\"}", c => Box(c.Calls.MuteAsync("call_1", new CallMuteParams { Target = MuteTarget.Caller })), "{\"target\":\"caller\"}"),
+        new("calls.unmute", "/v1/calls/call_1/unmute", "{\"id\":\"cmd_3\"}", c => Box(c.Calls.UnmuteAsync("call_1")), "{}"),
+        new("calls.say", "/v1/calls/call_1/say", "{\"id\":\"cmd_4\"}", c => Box(c.Calls.SayAsync("call_1", new CallSayParams { Text = "Hi", EndAfter = true })), "{\"text\":\"Hi\",\"end_after\":true}"),
+        new("calls.transfer", "/v1/calls/call_1/transfer", "{\"id\":\"cmd_5\"}", c => Box(c.Calls.TransferAsync("call_1", new CallTransferParams { To = "+14155550199", Message = null })), "{\"to\":\"+14155550199\",\"message\":null}"),
+
         // Campaigns
         new("campaigns.create", "/v1/campaigns", "{\"id\":5}", c => Box(c.Campaigns.CreateAsync(new CampaignCreateParams { Name = "C", AgentId = 1, Contacts = new[] { new CampaignContactParams { To = "+1" } } })), "{\"name\":\"C\",\"agent_id\":1,\"contacts\":[{\"to\":\"+1\"}]}"),
         new("campaigns.list", "/v1/campaigns?starting_after=9", Page, c => Box(c.Campaigns.ListAsync(new CampaignListParams { StartingAfter = 9 }))),
@@ -83,6 +104,37 @@ public class MethodTableTests
         new("phone_numbers.assign", "/v1/phone-numbers/pn_1/assign", "{\"id\":\"pn_1\"}", c => Box(c.PhoneNumbers.AssignAsync("pn_1", new PhoneNumberAssignParams { AgentId = 4 })), "{\"agent_id\":4}"),
         new("phone_numbers.reply_status", "/v1/phone-numbers/replies?numbers=%2B1", "{\"available\":true}", c => Box(c.PhoneNumbers.GetReplyStatusAsync(new[] { "+1" }))),
         new("phone_numbers.enable_replies", "/v1/phone-numbers/pn_1/enable-replies", "{\"changed\":true}", c => Box(c.PhoneNumbers.EnableRepliesAsync("pn_1"))),
+        new("phone_numbers.get", "/v1/phone-numbers/%2B14155550100", "{\"id\":\"pn_1\"}", c => Box(c.PhoneNumbers.GetAsync("+14155550100"))),
+        new("phone_numbers.update", "/v1/phone-numbers/pn_1", "{\"id\":\"pn_1\"}", c => Box(c.PhoneNumbers.UpdateAsync("pn_1", new PhoneNumberUpdateParams { InboundConfigUrl = "https://h.example/inbound" })), "{\"inbound_config_url\":\"https://h.example/inbound\"}"),
+        new("phone_numbers.delete", "/v1/phone-numbers/pn_1", string.Empty, c => Box(c.PhoneNumbers.DeleteAsync("pn_1"))),
+        new("phone_numbers.unassign", "/v1/phone-numbers/pn_1/unassign", "{\"id\":\"pn_1\"}", c => Box(c.PhoneNumbers.UnassignAsync("pn_1"))),
+        new("phone_numbers.rotate_inbound_config_secret", "/v1/phone-numbers/pn_1/inbound-config/rotate-secret", "{\"id\":\"pn_1\",\"inbound_config_secret\":\"s_1\"}", c => Box(c.PhoneNumbers.RotateInboundConfigSecretAsync("pn_1"))),
+        new("phone_numbers.test_inbound_config", "/v1/phone-numbers/pn_1/inbound-config/test", "{\"object\":\"inbound_config_test\",\"ok\":true}", c => Box(c.PhoneNumbers.TestInboundConfigAsync("pn_1", new InboundConfigTestParams { From = null })), "{\"from\":null}"),
+
+        // SIP trunks
+        new("sip_trunks.list", "/v1/sip-trunks", List, c => Box(c.SipTrunks.ListAsync())),
+        new("sip_trunks.create", "/v1/sip-trunks", "{\"id\":\"ST_1\"}", c => Box(c.SipTrunks.CreateAsync(new SipTrunkCreateParams { Name = "Main", Address = "sip.example.com", PhoneNumber = "+14155550100" })), "{\"name\":\"Main\",\"address\":\"sip.example.com\",\"phone_number\":\"+14155550100\"}"),
+        new("sip_trunks.get", "/v1/sip-trunks/ST_1", "{\"id\":\"ST_1\"}", c => Box(c.SipTrunks.GetAsync("ST_1"))),
+        new("sip_trunks.delete", "/v1/sip-trunks/ST_1", string.Empty, c => Box(c.SipTrunks.DeleteAsync("ST_1"))),
+
+        // Messages
+        new("messages.list", "/v1/messages?direction=inbound&created_after=2026-12-01T09%3A00%3A00%2B00%3A00", Page, c => Box(c.Messages.ListAsync(new MessageListParams { Direction = MessageDirection.Inbound, CreatedAfter = new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero) }))),
+        new("messages.send", "/v1/messages", "{\"id\":7}", c => Box(c.Messages.SendAsync(new MessageSendParams { To = "+14155550123", Body = "Hi" })), "{\"to\":\"+14155550123\",\"body\":\"Hi\"}"),
+        new("messages.opt_out_status", "/v1/messages/opt-out-status?number=%2B14155550123", "{\"object\":\"opt_out_status\",\"opted_out\":false}", c => Box(c.Messages.GetOptOutStatusAsync("+14155550123"))),
+        new("messages.get", "/v1/messages/7", "{\"id\":7}", c => Box(c.Messages.GetAsync(7))),
+
+        // Contacts
+        new("contacts.list", "/v1/contacts?search=mar&include_visitors=true", Page, c => Box(c.Contacts.ListAsync(new ContactListParams { Search = "mar", IncludeVisitors = true }))),
+        new("contacts.create", "/v1/contacts", "{\"id\":3,\"created\":true}", c => Box(c.Contacts.CreateAsync(new ContactCreateParams { Phone = "+14155550123", Tags = new[] { "vip" } })), "{\"phone\":\"+14155550123\",\"tags\":[\"vip\"]}"),
+        new("contacts.get", "/v1/contacts/3", "{\"id\":3}", c => Box(c.Contacts.GetAsync(3))),
+        new("contacts.update", "/v1/contacts/3", "{\"id\":3}", c => Box(c.Contacts.UpdateAsync(3, new ContactUpdateParams { Status = ContactStatus.Customer })), "{\"status\":\"customer\"}"),
+        new("contacts.delete", "/v1/contacts/3", string.Empty, c => Box(c.Contacts.DeleteAsync(3))),
+
+        // Conversations
+        new("conversations.list", "/v1/conversations?limit=5&starting_after=c_9", Page, c => Box(c.Conversations.ListAsync(new ConversationListParams { Limit = 5, StartingAfter = "c_9" }))),
+        new("conversations.get", "/v1/conversations/3?limit=5&starting_after=i_9", "{\"id\":3,\"items\":" + Page + "}", c => Box(c.Conversations.GetAsync(3, new ConversationItemListParams { Limit = 5, StartingAfter = "i_9" }))),
+        new("conversations.mark_read", "/v1/conversations/3/read", "{\"id\":3,\"object\":\"conversation\",\"unread_count\":0}", c => Box(c.Conversations.MarkReadAsync(3)), "{}"),
+        new("conversations.reply", "/v1/conversations/3/reply", "{\"id\":8}", c => Box(c.Conversations.ReplyAsync(3, new ConversationReplyParams { Body = "See you", Channel = MessageChannel.Sms })), "{\"body\":\"See you\",\"channel\":\"sms\"}"),
 
         // Knowledge bases
         new("knowledge_bases.create", "/v1/knowledge-bases", "{\"id\":\"kb_1\"}", c => Box(c.KnowledgeBases.CreateAsync(new KnowledgeBaseCreateParams { Name = "K", Urls = new[] { "https://k.example" } })), "{\"name\":\"K\",\"urls\":[\"https://k.example\"]}"),
@@ -142,6 +194,10 @@ public class MethodTableTests
         {
             t.Handler.Empty(204);
         }
+        else if (name == "calls.events")
+        {
+            t.Handler.Text(200, item.Answer, "text/event-stream", ("X-Request-Id", "req_table"));
+        }
         else
         {
             t.Handler.Json(200, item.Answer, ("X-Request-Id", "req_table"));
@@ -154,6 +210,7 @@ public class MethodTableTests
         Assert.Equal(operation.Idempotent, request.Header("Idempotency-Key") is not null);
         Assert.Equal(operation.Auth, request.Header("Authorization") is not null);
         Assert.Equal("nexavoxa-dotnet/" + NexaVoxaClient.LibraryVersion, request.Header("User-Agent"));
+        Assert.Equal(name == "calls.events" ? "text/event-stream" : "application/json", request.Header("Accept"));
 
         if (name == "knowledge_bases.documents.upload")
         {

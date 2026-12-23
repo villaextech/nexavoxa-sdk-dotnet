@@ -54,6 +54,15 @@ catch (NotFoundException e)
     Check(e.Code == "not_found" && e.RequestId == "req_smoke", "a 404 throws NotFoundException: " + e.Message);
 }
 
+// A live call's event stream, read to its end.
+var events = new System.Collections.Generic.List<string?>();
+await foreach (var e in client.Calls.StreamEventsAsync("call_live"))
+{
+    events.Add(e.Event);
+}
+
+Check(events.Count == 2 && events[0] == "transcript" && events[1] == "call.ended", "a live call's events are read until call.ended");
+
 // The shared webhook vectors: every valid one verifies (its timestamp is in the past, so the
 // tolerance is widened to reach it) and a tampered body does not.
 using var vectors = JsonDocument.Parse(File.ReadAllText(args[0]));
@@ -102,6 +111,21 @@ internal sealed class CannedHandler : HttpMessageHandler
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var path = request.RequestUri!.AbsolutePath;
+        if (path == "/v1/calls/call_live/events")
+        {
+            var stream = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    ": keep-alive\r\n\r\n"
+                    + "id: 1-0\nevent: transcript\ndata: {\"id\":\"1-0\",\"event\":\"transcript\",\"data\":{\"text\":\"Hi\"}}\n\n"
+                    + "event: call.ended\ndata: {\"id\":null,\"event\":\"call.ended\",\"data\":{\"status\":\"completed\"}}\n\n",
+                    Encoding.UTF8,
+                    "text/event-stream"),
+                RequestMessage = request,
+            };
+            return Task.FromResult(stream);
+        }
+
         var (status, json) = path == "/v1/agents"
             ? (HttpStatusCode.OK, "{\"object\":\"list\",\"data\":[{\"id\":42,\"object\":\"agent\",\"name\":\"Front desk\"}],\"has_more\":false}")
             : (HttpStatusCode.NotFound, "{\"error\":{\"code\":\"not_found\",\"message\":\"No such call.\",\"status\":404}}");

@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using NexaVoxa.Core;
 
 namespace NexaVoxa.Models;
 
@@ -170,6 +173,52 @@ public sealed record PhoneNumber : NexaVoxaModel
     [JsonPropertyName("last_inbound_at")]
     public DateTimeOffset? LastInboundAt { get; init; }
 
+    /// <summary>
+    /// Your server that each inbound call first asks which agent answers (the inbound config
+    /// webhook), or null when it is off. Set it with <c>PhoneNumbers.UpdateAsync</c>.
+    /// </summary>
+    [JsonPropertyName("inbound_config_url")]
+    public string? InboundConfigUrl { get; init; }
+
+    /// <summary>Why the inbound config webhook last failed (the number's own agent answered instead).</summary>
+    [JsonPropertyName("inbound_config_last_error")]
+    public string? InboundConfigLastError { get; init; }
+
+    /// <summary>When the inbound config webhook last failed.</summary>
+    [JsonPropertyName("inbound_config_last_error_at")]
+    public DateTimeOffset? InboundConfigLastErrorAt { get; init; }
+
+    /// <summary>
+    /// The secret (<c>whsec_...</c>) that signs the inbound config webhook's requests. Returned
+    /// only once: by the <c>PhoneNumbers.UpdateAsync</c> that first sets
+    /// <see cref="InboundConfigUrl"/>, and by <c>PhoneNumbers.RotateInboundConfigSecretAsync</c>.
+    /// Store it. <c>ToString()</c> shows it as <c>whsec_...</c>.
+    /// </summary>
+    [JsonPropertyName("inbound_config_secret")]
+    public string? InboundConfigSecret { get; init; }
+
+    /// <summary>Prints the fields, with <see cref="InboundConfigSecret"/> masked.</summary>
+    /// <param name="builder">The text being built.</param>
+    /// <returns>Whether anything was written.</returns>
+    protected override bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("Id = ").Append(Id)
+            .Append(", Object = ").Append(Object)
+            .Append(", Numbers = ").Append((object?)Numbers)
+            .Append(", Name = ").Append(Name)
+            .Append(", AgentId = ").Append((object?)AgentId)
+            .Append(", DispatchRuleId = ").Append(DispatchRuleId)
+            .Append(", SipUri = ").Append(SipUri)
+            .Append(", Provider = ").Append(Provider)
+            .Append(", Status = ").Append(Status)
+            .Append(", LastInboundAt = ").Append((object?)LastInboundAt)
+            .Append(", InboundConfigUrl = ").Append(InboundConfigUrl)
+            .Append(", InboundConfigLastError = ").Append(InboundConfigLastError)
+            .Append(", InboundConfigLastErrorAt = ").Append((object?)InboundConfigLastErrorAt)
+            .Append(", InboundConfigSecret = ").Append(Masked.Secret(InboundConfigSecret));
+        return true;
+    }
+
     private protected override void CheckRequired()
     {
         if (Id is null)
@@ -336,3 +385,94 @@ public sealed record EnableRepliesResult : NexaVoxaModel
     [JsonPropertyName("changed")]
     public bool? Changed { get; init; }
 }
+
+/// <summary>
+/// What your inbound config webhook answered to a sample call (<c>PhoneNumbers.TestInboundConfigAsync</c>),
+/// and what would have happened. No call was placed.
+/// </summary>
+public sealed record InboundConfigTestResult : NexaVoxaModel
+{
+    /// <summary>The object type: <c>inbound_config_test</c>.</summary>
+    [JsonPropertyName("object")]
+    public string? Object { get; init; }
+
+    /// <summary>Whether your server's answer would be used.</summary>
+    [JsonPropertyName("ok")]
+    public bool? Ok { get; init; }
+
+    /// <summary>Why not, when <see cref="Ok"/> is false: the number's own agent would answer instead.</summary>
+    [JsonPropertyName("error")]
+    public string? Error { get; init; }
+
+    /// <summary>The agent that would answer.</summary>
+    [JsonPropertyName("agent_id")]
+    public long? AgentId { get; init; }
+
+    /// <summary>The caller's name your server gave.</summary>
+    [JsonPropertyName("contact_name")]
+    public string? ContactName { get; init; }
+
+    /// <summary>The variables your server gave.</summary>
+    [JsonPropertyName("variables")]
+    public IReadOnlyDictionary<string, JsonElement>? Variables { get; init; }
+
+    /// <summary>The agent settings your server changed for the call.</summary>
+    [JsonPropertyName("overrides")]
+    public IReadOnlyDictionary<string, JsonElement>? Overrides { get; init; }
+
+    /// <summary>The HTTP status your server answered with; null when it did not answer.</summary>
+    [JsonPropertyName("response_status")]
+    public int? ResponseStatus { get; init; }
+
+    /// <summary>How long your server took, in milliseconds.</summary>
+    [JsonPropertyName("duration_ms")]
+    public int? DurationMs { get; init; }
+
+    /// <summary>The signed request sent to your server (<c>inbound_config.requested</c>, with <c>data.test</c> true).</summary>
+    [JsonPropertyName("request")]
+    public WebhookEvent? Request { get; init; }
+}
+
+/// <summary>An outbound SIP trunk: a line at your SIP provider that agents call out on.</summary>
+public sealed record SipTrunk : NexaVoxaModel
+{
+    /// <summary>The trunk's id (<c>ST_...</c>): pass it as <c>FromTrunkId</c> to place calls on it.</summary>
+    [JsonPropertyName("id")]
+    [JsonRequired]
+    public string Id { get; init; } = string.Empty;
+
+    /// <summary>The object type: <c>sip_trunk</c>.</summary>
+    [JsonPropertyName("object")]
+    public string? Object { get; init; }
+
+    /// <summary>Its label.</summary>
+    [JsonPropertyName("name")]
+    public string? Name { get; init; }
+
+    /// <summary>Your provider's SIP host (and port).</summary>
+    [JsonPropertyName("address")]
+    public string? Address { get; init; }
+
+    /// <summary>The numbers calls are placed from, in E.164.</summary>
+    [JsonPropertyName("numbers")]
+    public IReadOnlyList<string>? Numbers { get; init; }
+
+    /// <summary>The user name your provider expects.</summary>
+    [JsonPropertyName("auth_username")]
+    public string? AuthUsername { get; init; }
+
+    /// <summary>Whether it has a password. The password itself is never returned.</summary>
+    [JsonPropertyName("has_password")]
+    public bool? HasPassword { get; init; }
+
+    private protected override void CheckRequired()
+    {
+        if (Id is null)
+        {
+            Missing("id");
+        }
+    }
+}
+
+/// <summary>Your outbound SIP trunks.</summary>
+public sealed record SipTrunkList : ListObject<SipTrunk>;

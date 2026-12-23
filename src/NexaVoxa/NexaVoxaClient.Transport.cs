@@ -341,7 +341,12 @@ public sealed partial class NexaVoxaClient
 
     // -- sending -------------------------------------------------------------------------------
 
-    internal async Task<RawResponse> SendAsync(PreparedRequest prepared, CancellationToken cancellationToken)
+    /// <summary>
+    /// Sends a request, retrying by the policy, and returns its success answer. With
+    /// <paramref name="stream"/>, a success answer's body is not read: it comes back open in
+    /// <see cref="RawResponse.Open"/>, for the caller to read and dispose (an event stream).
+    /// </summary>
+    internal async Task<RawResponse> SendAsync(PreparedRequest prepared, CancellationToken cancellationToken, bool stream = false)
     {
         var maxRetries = prepared.MaxRetries ?? _maxRetries;
         var timeout = prepared.Timeout ?? _timeout;
@@ -365,7 +370,7 @@ public sealed partial class NexaVoxaClient
 
                 try
                 {
-                    raw = await SendOnceAsync(message, attempt.Token).ConfigureAwait(false);
+                    raw = await SendOnceAsync(message, stream, attempt.Token).ConfigureAwait(false);
                 }
                 catch (Exception e) when (cancellationToken.IsCancellationRequested)
                 {
@@ -422,49 +427,74 @@ public sealed partial class NexaVoxaClient
         }
     }
 
-    private async Task<RawResponse> SendOnceAsync(HttpRequestMessage message, CancellationToken token)
+    private async Task<RawResponse> SendOnceAsync(HttpRequestMessage message, bool stream, CancellationToken token)
     {
-        using var response = await _http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, token)
+        var response = await _http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, token)
             .ConfigureAwait(false);
-
-        // The body is read inside the timeout too: a server that stalls mid-body times out.
-        byte[] body;
-        if (response.Content is null)
+        var handedOver = false;
+        try
         {
-            body = Array.Empty<byte>();
-        }
-        else
-        {
-#if NET5_0_OR_GREATER
-            body = await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
-#else
-            // .NET Framework's response stream ignores the token once the read has started, so a
-            // stalled body is aborted by disposing the response.
-            using (token.Register(state => ((HttpResponseMessage)state!).Dispose(), response))
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            AddHeaders(headers, response.Headers);
+            if (response.Content is not null)
             {
-                var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-                using var buffer = new MemoryStream();
-                await stream.CopyToAsync(buffer, 81920, token).ConfigureAwait(false);
-                body = buffer.ToArray();
+                AddHeaders(headers, response.Content.Headers);
             }
+
+            var readOnly = new ReadOnlyDictionary<string, string>(headers);
+            var status = (int)response.StatusCode;
+            if (stream && status is >= 200 and < 300 && response.Content is not null)
+            {
+                // An event stream: its body is read as it comes, by the caller.
+                handedOver = true;
+                return new RawResponse(
+                    status,
+                    readOnly,
+                    Array.Empty<byte>(),
+                    message.Method.Method,
+                    message.RequestUri!.AbsolutePath,
+                    new ApiResponse(status, readOnly),
+                    response);
+            }
+
+            // The body is read inside the timeout too: a server that stalls mid-body times out.
+            byte[] body;
+            if (response.Content is null)
+            {
+                body = Array.Empty<byte>();
+            }
+            else
+            {
+#if NET5_0_OR_GREATER
+                body = await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
+#else
+                // .NET Framework's response stream ignores the token once the read has started, so a
+                // stalled body is aborted by disposing the response.
+                using (token.Register(state => ((HttpResponseMessage)state!).Dispose(), response))
+                {
+                    var content = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+                    using var buffer = new MemoryStream();
+                    await content.CopyToAsync(buffer, 81920, token).ConfigureAwait(false);
+                    body = buffer.ToArray();
+                }
 #endif
-        }
+            }
 
-        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        AddHeaders(headers, response.Headers);
-        if (response.Content is not null)
+            return new RawResponse(
+                status,
+                readOnly,
+                body,
+                message.Method.Method,
+                message.RequestUri!.AbsolutePath,
+                new ApiResponse(status, readOnly));
+        }
+        finally
         {
-            AddHeaders(headers, response.Content.Headers);
+            if (!handedOver)
+            {
+                response.Dispose();
+            }
         }
-
-        var readOnly = new ReadOnlyDictionary<string, string>(headers);
-        return new RawResponse(
-            (int)response.StatusCode,
-            readOnly,
-            body,
-            message.Method.Method,
-            message.RequestUri!.AbsolutePath,
-            new ApiResponse((int)response.StatusCode, readOnly));
     }
 
     private static void AddHeaders(Dictionary<string, string> into, System.Net.Http.Headers.HttpHeaders headers)
@@ -565,9 +595,17 @@ public sealed partial class NexaVoxaClient
                 throw Invalid(raw, "Expected a list object.", root, null);
             }
 
+            // The list: the whole answer, or the field that holds it (a conversation's items).
+            var list = root;
+            if (operation.ListField is not null
+                && (!root.TryGetProperty(operation.ListField, out list) || list.ValueKind != JsonValueKind.Object))
+            {
+                throw Invalid(raw, $"Expected an object with a list object in {operation.ListField}.", root, null);
+            }
+
             var items = new List<T>();
             JsonElement last = default;
-            if (root.TryGetProperty("data", out var data) && data.ValueKind != JsonValueKind.Null)
+            if (list.TryGetProperty("data", out var data) && data.ValueKind != JsonValueKind.Null)
             {
                 if (data.ValueKind != JsonValueKind.Array)
                 {
@@ -592,9 +630,14 @@ public sealed partial class NexaVoxaClient
                 }
             }
 
-            var hasMore = root.TryGetProperty("has_more", out var more) && more.ValueKind == JsonValueKind.True;
+            var hasMore = list.TryGetProperty("has_more", out var more) && more.ValueKind == JsonValueKind.True;
             string? cursor = null;
-            if (hasMore && items.Count > 0 && last.TryGetProperty(operation.Cursor, out var value))
+
+            // The next page starts after the last item's id (or other field), or after the list's
+            // own next_starting_after where that is a place in the list rather than an id.
+            if (hasMore
+                && items.Count > 0
+                && (operation.Cursor is null ? list : last).TryGetProperty(operation.Cursor ?? "next_starting_after", out var value))
             {
                 cursor = value.ValueKind switch
                 {

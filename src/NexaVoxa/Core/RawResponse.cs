@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text.Json;
 
 namespace NexaVoxa.Core;
 
-/// <summary>An answer, read whole: status, headers and body.</summary>
+/// <summary>An answer, read whole (status, headers and body), or a stream's answer still open.</summary>
 internal sealed class RawResponse
 {
     public RawResponse(
@@ -13,7 +14,8 @@ internal sealed class RawResponse
         byte[] body,
         string method,
         string path,
-        ApiResponse response)
+        ApiResponse response,
+        HttpResponseMessage? open = null)
     {
         StatusCode = statusCode;
         Headers = headers;
@@ -21,7 +23,14 @@ internal sealed class RawResponse
         Method = method;
         Path = path;
         Response = response;
+        Open = open;
     }
+
+    /// <summary>
+    /// A success answer whose body has not been read (an event stream): the reader owns it and
+    /// disposes it. Null for an answer read whole.
+    /// </summary>
+    public HttpResponseMessage? Open { get; }
 
     public int StatusCode { get; }
 

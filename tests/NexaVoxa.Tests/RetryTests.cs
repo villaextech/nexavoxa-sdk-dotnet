@@ -119,6 +119,28 @@ public class RetryTests
     }
 
     [Fact]
+    public async Task A_409_idempotency_result_unknown_is_never_retried_and_says_its_code()
+    {
+        // The first try with this key may have taken effect: the caller checks, then sends again
+        // with a new key. Retrying with the same key would only get the same 409.
+        using var t = new TestClient(o => o.MaxRetries = 5);
+        t.Handler.Enqueue((_, _) => Task.FromResult(Responses.Error(409, "idempotency_result_unknown", "Check, then use a new key.")));
+        var error = await Assert.ThrowsAsync<ConflictException>(
+            () => t.Client.Messages.SendAsync(new MessageSendParams { To = "+14155550123", Body = "Hi" }, new RequestOptions { IdempotencyKey = "key-1" }));
+        Assert.Equal("idempotency_result_unknown", error.Code);
+        Assert.Equal(409, error.StatusCode);
+        Assert.Equal("key-1", Assert.Single(t.Requests).Header("Idempotency-Key"));
+        Assert.Empty(t.Delays);
+
+        // The same on a live call control.
+        using var other = new TestClient(o => o.MaxRetries = 5);
+        other.Handler.Enqueue((_, _) => Task.FromResult(Responses.Error(409, "idempotency_result_unknown", "Check.")));
+        var again = await Assert.ThrowsAsync<ConflictException>(() => other.Client.Calls.EndAsync("call_1"));
+        Assert.Equal("idempotency_result_unknown", again.Code);
+        Assert.Single(other.Requests);
+    }
+
+    [Fact]
     public async Task A_409_idempotency_in_progress_is_retried_whatever_the_body_size()
     {
         // As the Python library: the API sent the 409 before acting, whatever the size.
