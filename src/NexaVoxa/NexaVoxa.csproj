@@ -8,7 +8,7 @@
 
     <!-- The package -->
     <PackageId>NexaVoxa</PackageId>
-    <Version>0.1.1</Version>
+    <Version>0.2.0</Version>
     <!--
       The assembly version moves only with a minor release while the version is 0.x (0.1.0, 0.1.1
       and 0.1.9 are all 0.1.0.0), and only with a major release from 1.0 on (1.0.0 and 1.4.2 are
@@ -20,7 +20,7 @@
     <AssemblyVersion Condition="!$(Version.StartsWith('0.'))">$([System.Text.RegularExpressions.Regex]::Match($(Version), '^\d+').Value).0.0.0</AssemblyVersion>
     <FileVersion>$([System.Text.RegularExpressions.Regex]::Match($(Version), '^\d+\.\d+\.\d+').Value).0</FileVersion>
     <Title>NexaVoxa</Title>
-    <Description>The official .NET library for the NexaVoxa voice agent API: voice agents that make and answer phone calls, browser calls, call campaigns, phone numbers, knowledge bases, webhooks and billing.</Description>
+    <Description>The official .NET library for the NexaVoxa voice agent API: voice agents that make and answer phone calls, browser calls, live call controls and events, call campaigns, phone numbers, SIP trunks, contacts, text messages, conversations, knowledge bases, webhooks and billing.</Description>
     <PackageTags>nexavoxa;voice;voice-agent;telephony;ai;api;sdk</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/villaextech/nexavoxa-sdk-dotnet</PackageProjectUrl>
