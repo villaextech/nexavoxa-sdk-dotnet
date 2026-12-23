@@ -136,6 +136,10 @@ public sealed partial class NexaVoxaClient : IDisposable
         Calls = new CallsResource(this);
         Campaigns = new CampaignsResource(this);
         PhoneNumbers = new PhoneNumbersResource(this);
+        SipTrunks = new SipTrunksResource(this);
+        Contacts = new ContactsResource(this);
+        Conversations = new ConversationsResource(this);
+        Messages = new MessagesResource(this);
         KnowledgeBases = new KnowledgeBasesResource(this);
         Webhooks = new WebhooksResource(this);
         Billing = new BillingResource(this);
@@ -153,14 +157,29 @@ public sealed partial class NexaVoxaClient : IDisposable
     /// <summary>Voice agents: create, configure and delete them, and their publishable keys.</summary>
     public AgentsResource Agents { get; }
 
-    /// <summary>Phone calls and browser calls: place them, read them, erase what was said.</summary>
+    /// <summary>
+    /// Phone calls and browser calls: place them, read them, erase what was said, and follow and
+    /// steer a live one.
+    /// </summary>
     public CallsResource Calls { get; }
 
     /// <summary>Call campaigns: one agent calling a list of contacts.</summary>
     public CampaignsResource Campaigns { get; }
 
-    /// <summary>Phone numbers: your own, bought ones, and texts back.</summary>
+    /// <summary>Phone numbers: your own, bought ones, their inbound config webhook, and texts back.</summary>
     public PhoneNumbersResource PhoneNumbers { get; }
+
+    /// <summary>Outbound SIP trunks: the lines your agents call out on.</summary>
+    public SipTrunksResource SipTrunks { get; }
+
+    /// <summary>Contacts: everyone who called, texted or wrote to you, and everyone you added.</summary>
+    public ContactsResource Contacts { get; }
+
+    /// <summary>Conversations: everything between you and one contact, and replies to it.</summary>
+    public ConversationsResource Conversations { get; }
+
+    /// <summary>Text messages: send them, list them, and check a number's STOP.</summary>
+    public MessagesResource Messages { get; }
 
     /// <summary>Knowledge bases: what agents answer from.</summary>
     public KnowledgeBasesResource KnowledgeBases { get; }

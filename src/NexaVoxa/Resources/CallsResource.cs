@@ -7,7 +7,10 @@ using NexaVoxa.Models;
 
 namespace NexaVoxa.Resources;
 
-/// <summary>Phone calls and browser calls: place them, read them, erase what was said.</summary>
+/// <summary>
+/// Phone calls and browser calls: place them, read them, erase what was said, and follow and
+/// steer a live one.
+/// </summary>
 public sealed class CallsResource
 {
     private readonly NexaVoxaClient _client;
@@ -182,4 +185,186 @@ public sealed class CallsResource
 
         return _client.RequestAsync(request, NexaVoxaJsonContext.Default.WebCall, options, cancellationToken);
     }
+
+    /// <summary>
+    /// Follows a live call as it happens: everything since the call began, then each event as it
+    /// comes (the transcript, the agent's state, tools, mutes, transfers), until
+    /// <c>call.ended</c>, which is always the last.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The events come from a <c>text/event-stream</c>. When the connection closes before
+    /// <c>call.ended</c> (the API closes it after an hour) or drops, the stream connects again by
+    /// itself with <c>Last-Event-ID</c> and carries on after the last event it received; when the
+    /// call is over by then and nothing is left to send, the stream just ends. It gives up after
+    /// <see cref="RequestOptions.MaxRetries"/> reconnects in a row that receive nothing, with
+    /// <see cref="ApiConnectionException"/> (<see cref="ApiTimeoutException"/> when nothing came
+    /// within the timeout). The timeout applies to each wait for data; the API sends a keep-alive
+    /// every 15 seconds, so keep it longer than that.
+    /// </para>
+    /// <para>
+    /// Over already (its events are kept 15 minutes) is a <see cref="ConflictException"/> with
+    /// code <c>call_not_live</c>. New kinds of event can be added: skip one you do not know.
+    /// Break out of the loop to stop following the call.
+    /// </para>
+    /// </remarks>
+    /// <param name="callId">The call's id.</param>
+    /// <param name="lastEventId">
+    /// Resume after this event (the <see cref="CallEvent.Id"/> of the last one you handled), when
+    /// you follow the call again after stopping. Null for everything since the call began.
+    /// </param>
+    /// <param name="options">Settings for these requests.</param>
+    /// <param name="cancellationToken">Cancels the stream.</param>
+    /// <returns>The call's events.</returns>
+    /// <example>
+    /// <code>
+    /// await foreach (var e in client.Calls.StreamEventsAsync(call.Id))
+    /// {
+    ///     if (e.Event == CallEventType.Transcript) Console.WriteLine(e.Data!["text"]);
+    /// }
+    /// </code>
+    /// </example>
+    public IAsyncEnumerable<CallEvent> StreamEventsAsync(
+        string callId,
+        string? lastEventId = null,
+        RequestOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        _client.CallEvents(callId, lastEventId, options, cancellationToken);
+
+    /// <summary>
+    /// Hangs up a live call at once, even in the middle of a sentence. Also stops a call that is
+    /// still ringing. To say goodbye first, use <see cref="SayAsync"/> with
+    /// <see cref="CallSayParams.EndAfter"/>.
+    /// </summary>
+    /// <remarks>
+    /// Ending a call that is already hanging up succeeds; once it is over the answer is a
+    /// <see cref="ConflictException"/> with code <c>call_not_live</c>.
+    /// </remarks>
+    /// <param name="callId">The call's id.</param>
+    /// <param name="options">Settings for this request.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The command, started.</returns>
+    public Task<CallAction> EndAsync(
+        string callId,
+        RequestOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        _client.RequestAsync(
+            new ApiRequest("calls.end") { PathParams = new (string, object?)[] { ("call_id", callId) } },
+            NexaVoxaJsonContext.Default.CallAction,
+            options,
+            cancellationToken);
+
+    /// <summary>
+    /// Mutes the agent (the default) or the caller on a live call. A muted agent keeps listening,
+    /// so the transcript goes on, but says nothing until it is unmuted. A muted caller is not
+    /// heard by the agent, and what they say meanwhile is not in the transcript.
+    /// </summary>
+    /// <remarks>
+    /// While either side is muted the call is not ended for silence. The agent's maximum call
+    /// length still applies, and the call is still billed. Muting twice changes nothing.
+    /// </remarks>
+    /// <param name="callId">The call's id.</param>
+    /// <param name="body">Who to mute (see <see cref="MuteTarget"/>); null mutes the agent.</param>
+    /// <param name="options">Settings for this request.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The command, done, with who is muted now.</returns>
+    public Task<CallAction> MuteAsync(
+        string callId,
+        CallMuteParams? body = null,
+        RequestOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        _client.RequestAsync(
+            new ApiRequest("calls.mute")
+            {
+                PathParams = new (string, object?)[] { ("call_id", callId) },
+                Body = ApiRequest.Fields(body),
+            },
+            NexaVoxaJsonContext.Default.CallAction,
+            options,
+            cancellationToken);
+
+    /// <summary>
+    /// Undoes <see cref="MuteAsync"/> for the same target. The agent does not answer what was said
+    /// in the meantime: it speaks again from the caller's next turn, or with
+    /// <see cref="SayAsync"/>.
+    /// </summary>
+    /// <param name="callId">The call's id.</param>
+    /// <param name="body">Who to unmute (see <see cref="MuteTarget"/>); null unmutes the agent.</param>
+    /// <param name="options">Settings for this request.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The command, done, with who is muted now.</returns>
+    public Task<CallAction> UnmuteAsync(
+        string callId,
+        CallMuteParams? body = null,
+        RequestOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        _client.RequestAsync(
+            new ApiRequest("calls.unmute")
+            {
+                PathParams = new (string, object?)[] { ("call_id", callId) },
+                Body = ApiRequest.Fields(body),
+            },
+            NexaVoxaJsonContext.Default.CallAction,
+            options,
+            cancellationToken);
+
+    /// <summary>
+    /// Has the agent say something on a live call; the conversation goes on from there, and the
+    /// line stays in the transcript.
+    /// </summary>
+    /// <remarks>
+    /// Answers once the line is queued, not once it has been said. Agents on a speech-to-speech
+    /// model (such as Gemini Live) are asked to say exactly these words and can now and then vary
+    /// them slightly; all other agents say them as written. While the agent is muted this is a
+    /// <see cref="ConflictException"/> with code <c>agent_muted</c>.
+    /// </remarks>
+    /// <param name="callId">The call's id.</param>
+    /// <param name="body">What to say, and whether to interrupt or hang up after.</param>
+    /// <param name="options">Settings for this request.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The command, started.</returns>
+    public Task<CallAction> SayAsync(
+        string callId,
+        CallSayParams body,
+        RequestOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        _client.RequestAsync(
+            new ApiRequest("calls.say")
+            {
+                PathParams = new (string, object?)[] { ("call_id", callId) },
+                Body = ApiRequest.Fields(body ?? throw new ArgumentNullException(nameof(body))),
+            },
+            NexaVoxaJsonContext.Default.CallAction,
+            options,
+            cancellationToken);
+
+    /// <summary>
+    /// Passes the caller of a live phone call to a phone number or SIP address. The agent leaves
+    /// the call when they are connected.
+    /// </summary>
+    /// <remarks>
+    /// Answers as soon as the transfer has started. How it went is a <c>call.transfer</c> event
+    /// (<c>completed</c> or <c>failed</c>) on <see cref="StreamEventsAsync"/>; after a transfer
+    /// that failed, the agent is still on the call. Phone calls only: a browser call is a
+    /// <see cref="ConflictException"/> with code <c>cannot_transfer</c>.
+    /// </remarks>
+    /// <param name="callId">The call's id.</param>
+    /// <param name="body">Where to send the caller, and what the agent says first.</param>
+    /// <param name="options">Settings for this request.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The command, started.</returns>
+    public Task<CallAction> TransferAsync(
+        string callId,
+        CallTransferParams body,
+        RequestOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        _client.RequestAsync(
+            new ApiRequest("calls.transfer")
+            {
+                PathParams = new (string, object?)[] { ("call_id", callId) },
+                Body = ApiRequest.Fields(body ?? throw new ArgumentNullException(nameof(body))),
+            },
+            NexaVoxaJsonContext.Default.CallAction,
+            options,
+            cancellationToken);
 }

@@ -359,3 +359,193 @@ public sealed class TopUpLinkCreateParams : ApiParams
     /// <summary>Required. How much to add, in cents.</summary>
     public long AmountCents { get => Get<long>("amount_cents"); set => SetOptional("amount_cents", value); }
 }
+
+/// <summary>Changes to a number. Only the fields you set change.</summary>
+public sealed class PhoneNumberUpdateParams : ApiParams
+{
+    /// <summary>A new label, up to 64 characters (not blank). Responses show it with your user id in front.</summary>
+    public string? Name { get => Get<string?>("name"); set => SetNullable("name", value); }
+
+    /// <summary>
+    /// Your server (a public <c>https://</c> address) that each inbound call first asks which
+    /// agent answers and with what variables. The first time it is set, the answer carries
+    /// <see cref="PhoneNumber.InboundConfigSecret"/>, shown only once. Null turns it off and
+    /// forgets the secret.
+    /// </summary>
+    public string? InboundConfigUrl { get => Get<string?>("inbound_config_url"); set => SetNullable("inbound_config_url", value); }
+}
+
+/// <summary>The sample call sent to a number's inbound config webhook.</summary>
+public sealed class InboundConfigTestParams : ApiParams
+{
+    /// <summary>The caller's number, in E.164. Left unset: an example number; null: a caller who hides their number.</summary>
+    public string? From { get => Get<string?>("from"); set => SetNullable("from", value); }
+}
+
+/// <summary>
+/// An outbound SIP trunk. <see cref="Name"/>, <see cref="Address"/> and
+/// <see cref="PhoneNumber"/> are required.
+/// </summary>
+public sealed class SipTrunkCreateParams : ApiParams
+{
+    /// <summary>Creates a trunk; set <see cref="Name"/>, <see cref="Address"/> and <see cref="PhoneNumber"/>.</summary>
+    public SipTrunkCreateParams()
+        : base("name", "address", "phone_number")
+    {
+    }
+
+    /// <summary>Required. A label, e.g. <c>Main line</c>.</summary>
+    public string Name { get => Get<string>("name"); set => SetOptional("name", value); }
+
+    /// <summary>
+    /// Required. Your provider's SIP host, with a port if it needs one:
+    /// <c>example.pstn.twilio.com</c> or <c>sip.example.com:5061</c>. No <c>sip:</c> in front.
+    /// </summary>
+    public string Address { get => Get<string>("address"); set => SetOptional("address", value); }
+
+    /// <summary>Required. The number calls are placed from, in E.164: one your provider lets this trunk use.</summary>
+    public string PhoneNumber { get => Get<string>("phone_number"); set => SetOptional("phone_number", value); }
+
+    /// <summary>The user name your provider expects, if it asks for one. Set it with <see cref="AuthPassword"/>.</summary>
+    public string? AuthUsername { get => Get<string?>("auth_username"); set => SetNullable("auth_username", value); }
+
+    /// <summary>The password that goes with <see cref="AuthUsername"/>. Never returned.</summary>
+    public string? AuthPassword { get => Get<string?>("auth_password"); set => SetNullable("auth_password", value); }
+}
+
+/// <summary>Who to mute or unmute on a live call.</summary>
+public sealed class CallMuteParams : ApiParams
+{
+    /// <summary>
+    /// <c>agent</c> (the default: the agent stops talking and replying) or <c>caller</c> (the
+    /// agent no longer hears the caller). See <see cref="MuteTarget"/>.
+    /// </summary>
+    public string? Target { get => Get<string?>("target"); set => SetOptional("target", value); }
+}
+
+/// <summary>What the agent says on a live call. <see cref="Text"/> is required.</summary>
+public sealed class CallSayParams : ApiParams
+{
+    /// <summary>Creates a line to say; set <see cref="Text"/>.</summary>
+    public CallSayParams()
+        : base("text")
+    {
+    }
+
+    /// <summary>Required. The words to say, in the agent's own voice: 1 to 1,000 characters.</summary>
+    public string Text { get => Get<string>("text"); set => SetOptional("text", value); }
+
+    /// <summary>Stop what the agent is saying and say this now. By default it waits its turn.</summary>
+    public bool? Interrupt { get => Get<bool?>("interrupt"); set => SetOptional("interrupt", value); }
+
+    /// <summary>Hang up once this has been said.</summary>
+    public bool? EndAfter { get => Get<bool?>("end_after"); set => SetOptional("end_after", value); }
+}
+
+/// <summary>Where to transfer a live call. <see cref="To"/> is required.</summary>
+public sealed class CallTransferParams : ApiParams
+{
+    /// <summary>Creates a transfer; set <see cref="To"/>.</summary>
+    public CallTransferParams()
+        : base("to")
+    {
+    }
+
+    /// <summary>
+    /// Required. Where to send the caller: an E.164 number (<c>+14155550123</c>) or a SIP address
+    /// (<c>sip:sales@example.com</c>).
+    /// </summary>
+    public string To { get => Get<string>("to"); set => SetOptional("to", value); }
+
+    /// <summary>What the agent says first, e.g. "I'll put you through to sales now." Without it, not a word.</summary>
+    public string? Message { get => Get<string?>("message"); set => SetNullable("message", value); }
+}
+
+/// <summary>A text message. <see cref="To"/> and <see cref="Body"/> are required.</summary>
+public sealed class MessageSendParams : ApiParams
+{
+    /// <summary>Creates a text; set <see cref="To"/> and <see cref="Body"/>.</summary>
+    public MessageSendParams()
+        : base("to", "body")
+    {
+    }
+
+    /// <summary>Required. The number to text, in E.164: <c>+14155550123</c>.</summary>
+    public string To { get => Get<string>("to"); set => SetOptional("to", value); }
+
+    /// <summary>Required. What to say, 1 to 1,600 characters. Twilio splits a long text into parts and charges each.</summary>
+    public string Body { get => Get<string>("body"); set => SetOptional("body", value); }
+}
+
+/// <summary>A contact to add: set <see cref="Phone"/>, <see cref="Email"/> or both.</summary>
+public sealed class ContactCreateParams : ApiParams
+{
+    /// <summary>Their number, in E.164: <c>+14155550123</c>. It can't be changed later.</summary>
+    public string? Phone { get => Get<string?>("phone"); set => SetNullable("phone", value); }
+
+    /// <summary>Their email address (stored in lower case).</summary>
+    public string? Email { get => Get<string?>("email"); set => SetNullable("email", value); }
+
+    /// <summary>Their name, as you want to see it.</summary>
+    public string? Name { get => Get<string?>("name"); set => SetNullable("name", value); }
+
+    /// <summary>Anything to remember about them, up to 10,000 characters.</summary>
+    public string? Notes { get => Get<string?>("notes"); set => SetNullable("notes", value); }
+
+    /// <summary>Labels of your own: up to 20, of up to 32 characters each. Repeats (ignoring case) are dropped.</summary>
+    public IReadOnlyList<string>? Tags { get => Get<IReadOnlyList<string>?>("tags"); set => SetOptional("tags", value); }
+}
+
+/// <summary>Changes to a contact. Only the fields you set change; the phone number can't.</summary>
+public sealed class ContactUpdateParams : ApiParams
+{
+    /// <summary>What to call them; null clears it.</summary>
+    public string? Name { get => Get<string?>("name"); set => SetNullable("name", value); }
+
+    /// <summary>Their email address; null clears it. One that is on another contact is a 409.</summary>
+    public string? Email { get => Get<string?>("email"); set => SetNullable("email", value); }
+
+    /// <summary>Replaces the notes; null clears them.</summary>
+    public string? Notes { get => Get<string?>("notes"); set => SetNullable("notes", value); }
+
+    /// <summary>Replaces all the tags; an empty list or null clears them.</summary>
+    public IReadOnlyList<string>? Tags { get => Get<IReadOnlyList<string>?>("tags"); set => SetNullable("tags", value); }
+
+    /// <summary>
+    /// <c>new</c>, <c>active</c>, <c>customer</c> or <c>lost</c> (see <see cref="ContactStatus"/>);
+    /// the API refuses null. It also moves by itself: to <c>active</c> when they get in touch
+    /// again, to <c>customer</c> when a call is booked or a payment is paid, never out of
+    /// <c>lost</c>.
+    /// </summary>
+    public string? Status { get => Get<string?>("status"); set => SetNullable("status", value); }
+}
+
+/// <summary>How far to mark a conversation read.</summary>
+public sealed class ConversationReadParams : ApiParams
+{
+    /// <summary>
+    /// Mark read up to this time: the conversation's <see cref="Conversation.ReadUpTo"/>, so that
+    /// something that arrived since you read it stays unread. Left unset: now.
+    /// </summary>
+    public DateTimeOffset? UpTo { get => Get<DateTimeOffset?>("up_to"); set => SetNullable("up_to", value); }
+}
+
+/// <summary>A reply in a conversation. <see cref="Body"/> is required.</summary>
+public sealed class ConversationReplyParams : ApiParams
+{
+    /// <summary>Creates a reply; set <see cref="Body"/>.</summary>
+    public ConversationReplyParams()
+        : base("body")
+    {
+    }
+
+    /// <summary>Required. What to say, 1 to 1,600 characters (Instagram takes 1,000 bytes).</summary>
+    public string Body { get => Get<string>("body"); set => SetOptional("body", value); }
+
+    /// <summary>
+    /// <c>sms</c>, <c>widget</c> (your website chat), <c>facebook</c> or <c>instagram</c> (see
+    /// <see cref="MessageChannel"/>). Left unset: the conversation's
+    /// <see cref="Conversation.DefaultChannel"/>.
+    /// </summary>
+    public string? Channel { get => Get<string?>("channel"); set => SetNullable("channel", value); }
+}

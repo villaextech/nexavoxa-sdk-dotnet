@@ -58,8 +58,8 @@ public class ContractTests
     [Fact]
     public void The_spec_has_the_expected_shape()
     {
-        // 57 operations at the time of writing: 56 methods plus POST /v1/mcp.
-        Assert.Equal(56, Operations.List.Count);
+        // 86 operations at the time of writing: 85 methods plus POST /v1/mcp.
+        Assert.Equal(85, Operations.List.Count);
         Assert.Equal(Operations.List.Count + Operations.Excluded.Count, SpecOperations().Count);
     }
 
@@ -99,11 +99,18 @@ public class ContractTests
             calling.OrderBy(x => x, StringComparer.Ordinal));
         Assert.Subset(new HashSet<string>(methods.Keys), LocalMethods);
 
-        // Every paged list, and only those, has an auto-paging twin.
+        // Every paged list, and only those, has an auto-paging twin: ListAsync and
+        // ListAutoPagingAsync, or another name the registry gives (a conversation's items).
         var autoPaging = methods.Keys.Where(m => m.EndsWith("AutoPagingAsync", StringComparison.Ordinal))
-            .Select(m => m.Replace("AutoPagingAsync", "Async"))
             .OrderBy(x => x, StringComparer.Ordinal);
-        Assert.Equal(Operations.List.Where(op => op.Paged).Select(op => op.Member).OrderBy(x => x, StringComparer.Ordinal), autoPaging);
+        Assert.Equal(
+            Operations.List.Where(op => op.Paged).Select(op => op.AutoPagingMember!).OrderBy(x => x, StringComparer.Ordinal),
+            autoPaging);
+        Assert.All(Operations.List.Where(op => !op.Paged), op => Assert.Null(op.AutoPagingMember));
+        Assert.Equal(
+            "Conversations.ListItemsAutoPagingAsync",
+            Operations.Get("conversations.get").AutoPagingMember);
+        Assert.Equal("Calls.ListAutoPagingAsync", Operations.Get("calls.list").AutoPagingMember);
     }
 
     [Fact]
@@ -131,17 +138,31 @@ public class ContractTests
         var entry = Operations.Get(name);
         var op = SpecOperations()[entry.Method + " " + entry.Path];
         if (!op.TryGetProperty("requestBody", out var requestBody)
-            || !requestBody.GetProperty("content").TryGetProperty("application/json", out var json)
-            || !json.GetProperty("schema").TryGetProperty("$ref", out var reference))
+            || !requestBody.GetProperty("content").TryGetProperty("application/json", out var json))
         {
-            // No JSON schema: no body (or a file, or the browser call's free-form body).
+            // No JSON body (or a file).
             return;
         }
 
-        var schema = Schema(reference.GetString()!);
+        // A schema, or a schema or null (a body that may be left out, as mute's).
+        var reference = Alternatives(json.GetProperty("schema"))
+            .Select(c => c.TryGetProperty("$ref", out var r) ? r.GetString() : null)
+            .FirstOrDefault(r => r is not null);
+        if (reference is null)
+        {
+            // The browser call's free-form body.
+            return;
+        }
+
+        var schema = Schema(reference);
         var method = ResourceMethods()[entry.Member].Single();
-        var bodyType = method.GetParameters().Select(p => p.ParameterType).Single(t => typeof(ApiParams).IsAssignableFrom(t));
-        CheckBody(bodyType, schema, entry.Member);
+        var body = method.GetParameters().Single(p => typeof(ApiParams).IsAssignableFrom(p.ParameterType));
+        CheckBody(body.ParameterType, schema, entry.Member);
+
+        // A body the API may go without is an optional argument (so is one with no required
+        // field, such as an agent's: an empty object is sent).
+        var required = requestBody.TryGetProperty("required", out var flag) && flag.ValueKind == JsonValueKind.True;
+        Assert.True(required || body.IsOptional, $"{entry.Member}: the body is optional in the spec");
     }
 
     [Fact]

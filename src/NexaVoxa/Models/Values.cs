@@ -118,3 +118,121 @@ public static class UsageGroupBy
     /// <summary>One line per agent.</summary>
     public const string Agent = "agent";
 }
+
+/// <summary>Values of <see cref="CallMuteParams.Target"/>.</summary>
+public static class MuteTarget
+{
+    /// <summary>The agent: the caller no longer hears it, and it stops talking and replying.</summary>
+    public const string Agent = "agent";
+
+    /// <summary>The caller: the agent no longer hears them.</summary>
+    public const string Caller = "caller";
+}
+
+/// <summary>Values of <see cref="CallEvent.Event"/>. New kinds can be added: skip one you do not know.</summary>
+public static class CallEventType
+{
+    /// <summary>The call's status changed: <c>queued</c> (waiting for an answer) or <c>in_progress</c>.</summary>
+    public const string CallStatus = "call.status";
+
+    /// <summary>A turn of the transcript, or part of one (the caller's come in parts until <c>final</c>).</summary>
+    public const string Transcript = "transcript";
+
+    /// <summary>The agent's state: <c>initializing</c>, <c>idle</c>, <c>listening</c>, <c>thinking</c> or <c>speaking</c>.</summary>
+    public const string AgentState = "agent.state";
+
+    /// <summary>The agent started using a tool.</summary>
+    public const string ToolStarted = "tool.started";
+
+    /// <summary>A tool finished: <c>done</c>, <c>error</c> or <c>cancelled</c>.</summary>
+    public const string ToolFinished = "tool.finished";
+
+    /// <summary>The agent or the caller was muted or unmuted.</summary>
+    public const string MuteChanged = "mute.changed";
+
+    /// <summary>A transfer <c>started</c>, <c>completed</c> or <c>failed</c>.</summary>
+    public const string CallTransfer = "call.transfer";
+
+    /// <summary>How a command sent to the call (say, end, transfer, ...) went.</summary>
+    public const string CommandResult = "command.result";
+
+    /// <summary>The call is over: always the last event.</summary>
+    public const string CallEnded = "call.ended";
+}
+
+/// <summary>Values of <see cref="Contact.Status"/>.</summary>
+public static class ContactStatus
+{
+    /// <summary>Not dealt with yet.</summary>
+    public const string New = "new";
+
+    /// <summary>In touch.</summary>
+    public const string Active = "active";
+
+    /// <summary>Booked or paid.</summary>
+    public const string Customer = "customer";
+
+    /// <summary>Lost: it never moves out of this by itself.</summary>
+    public const string Lost = "lost";
+}
+
+/// <summary>Values of <see cref="Message.Channel"/> and <see cref="ConversationReplyParams.Channel"/>.</summary>
+public static class MessageChannel
+{
+    /// <summary>A text message.</summary>
+    public const string Sms = "sms";
+
+    /// <summary>Your website chat.</summary>
+    public const string Widget = "widget";
+
+    /// <summary>Facebook Messenger.</summary>
+    public const string Facebook = "facebook";
+
+    /// <summary>Instagram.</summary>
+    public const string Instagram = "instagram";
+}
+
+/// <summary>Values of <see cref="Message.Direction"/>.</summary>
+public static class MessageDirection
+{
+    /// <summary>They sent it to you.</summary>
+    public const string Inbound = "inbound";
+
+    /// <summary>You (or an agent, a campaign, an automatic reply) sent it.</summary>
+    public const string Outbound = "outbound";
+}
+
+/// <summary>Values of <see cref="Message.Status"/>.</summary>
+public static class MessageStatus
+{
+    /// <summary>A text you got.</summary>
+    public const string Received = "received";
+
+    /// <summary>Waiting to be sent.</summary>
+    public const string Queued = "queued";
+
+    /// <summary>Sent, not confirmed delivered yet.</summary>
+    public const string Sent = "sent";
+
+    /// <summary>Delivered to the phone.</summary>
+    public const string Delivered = "delivered";
+
+    /// <summary>It did not go through: see <see cref="Message.Error"/>.</summary>
+    public const string Failed = "failed";
+}
+
+/// <summary>Values of <see cref="ConversationItem.Type"/>.</summary>
+public static class ConversationItemType
+{
+    /// <summary>A text, website chat, Facebook or Instagram message.</summary>
+    public const string Message = "message";
+
+    /// <summary>A call.</summary>
+    public const string Call = "call";
+
+    /// <summary>A call nobody answered.</summary>
+    public const string MissedCall = "missed_call";
+
+    /// <summary>Your team's own note, never sent.</summary>
+    public const string Note = "note";
+}

@@ -13,8 +13,10 @@ internal sealed class Operation
         string path,
         bool idempotent = false,
         bool paged = false,
-        string cursor = "id",
-        bool auth = true)
+        string? cursor = "id",
+        bool auth = true,
+        string? listField = null,
+        string? autoPagingMember = null)
     {
         Name = name;
         Member = member;
@@ -24,6 +26,10 @@ internal sealed class Operation
         Paged = paged;
         Cursor = cursor;
         Auth = auth;
+        ListField = listField;
+        AutoPagingMember = paged
+            ? autoPagingMember ?? member.Substring(0, member.Length - "Async".Length) + "AutoPagingAsync"
+            : null;
     }
 
     /// <summary>The name every NexaVoxa library shares: <c>agents.web_keys.create</c>.</summary>
@@ -44,11 +50,27 @@ internal sealed class Operation
     /// <summary>A paged list (<c>limit</c>/<c>starting_after</c>, <c>has_more</c>).</summary>
     public bool Paged { get; }
 
-    /// <summary>The field of the last item on a page that the next page starts after.</summary>
-    public string Cursor { get; }
+    /// <summary>
+    /// The field of the last item on a page that the next page starts after; null when the next
+    /// page starts after the list's own <c>next_starting_after</c> (a place in the list, not an
+    /// item's field: conversations).
+    /// </summary>
+    public string? Cursor { get; }
 
     /// <summary>Sends the API key. False only for the browser-call route (publishable key).</summary>
     public bool Auth { get; }
+
+    /// <summary>
+    /// The field of the answer that holds the list (<c>items</c> of a conversation); null when the
+    /// answer is the list itself.
+    /// </summary>
+    public string? ListField { get; }
+
+    /// <summary>
+    /// The paged list's method that returns every item, from the client:
+    /// <c>Calls.ListAutoPagingAsync</c>. Null when the operation is not paged.
+    /// </summary>
+    public string? AutoPagingMember { get; }
 
     /// <summary>Which retry rules apply.</summary>
     public RequestKind Kind => Method is "GET" or "DELETE"
@@ -89,6 +111,12 @@ internal static class Operations
         new("calls.set_outcome", "Calls.SetOutcomeAsync", "PATCH", "/v1/calls/{call_id}/outcome", idempotent: true),
         new("calls.create_web", "Calls.CreateWebAsync", "POST", "/v1/calls/web", idempotent: true),
         new("calls.create_browser", "Calls.CreateBrowserAsync", "POST", "/v1/calls/web/browser", auth: false),
+        new("calls.events", "Calls.StreamEventsAsync", "GET", "/v1/calls/{call_id}/events"),
+        new("calls.end", "Calls.EndAsync", "POST", "/v1/calls/{call_id}/end", idempotent: true),
+        new("calls.mute", "Calls.MuteAsync", "POST", "/v1/calls/{call_id}/mute", idempotent: true),
+        new("calls.unmute", "Calls.UnmuteAsync", "POST", "/v1/calls/{call_id}/unmute", idempotent: true),
+        new("calls.say", "Calls.SayAsync", "POST", "/v1/calls/{call_id}/say", idempotent: true),
+        new("calls.transfer", "Calls.TransferAsync", "POST", "/v1/calls/{call_id}/transfer", idempotent: true),
 
         // Campaigns
         new("campaigns.create", "Campaigns.CreateAsync", "POST", "/v1/campaigns", idempotent: true),
@@ -109,6 +137,38 @@ internal static class Operations
         new("phone_numbers.assign", "PhoneNumbers.AssignAsync", "POST", "/v1/phone-numbers/{number_id}/assign", idempotent: true),
         new("phone_numbers.reply_status", "PhoneNumbers.GetReplyStatusAsync", "GET", "/v1/phone-numbers/replies"),
         new("phone_numbers.enable_replies", "PhoneNumbers.EnableRepliesAsync", "POST", "/v1/phone-numbers/{number_id}/enable-replies", idempotent: true),
+        new("phone_numbers.get", "PhoneNumbers.GetAsync", "GET", "/v1/phone-numbers/{number_id}"),
+        new("phone_numbers.update", "PhoneNumbers.UpdateAsync", "PATCH", "/v1/phone-numbers/{number_id}", idempotent: true),
+        new("phone_numbers.delete", "PhoneNumbers.DeleteAsync", "DELETE", "/v1/phone-numbers/{number_id}"),
+        new("phone_numbers.unassign", "PhoneNumbers.UnassignAsync", "POST", "/v1/phone-numbers/{number_id}/unassign", idempotent: true),
+        new("phone_numbers.rotate_inbound_config_secret", "PhoneNumbers.RotateInboundConfigSecretAsync", "POST", "/v1/phone-numbers/{number_id}/inbound-config/rotate-secret", idempotent: true),
+        new("phone_numbers.test_inbound_config", "PhoneNumbers.TestInboundConfigAsync", "POST", "/v1/phone-numbers/{number_id}/inbound-config/test", idempotent: true),
+
+        // SIP trunks (outbound)
+        new("sip_trunks.list", "SipTrunks.ListAsync", "GET", "/v1/sip-trunks"),
+        new("sip_trunks.create", "SipTrunks.CreateAsync", "POST", "/v1/sip-trunks", idempotent: true),
+        new("sip_trunks.get", "SipTrunks.GetAsync", "GET", "/v1/sip-trunks/{trunk_id}"),
+        new("sip_trunks.delete", "SipTrunks.DeleteAsync", "DELETE", "/v1/sip-trunks/{trunk_id}"),
+
+        // Messages (texts)
+        new("messages.list", "Messages.ListAsync", "GET", "/v1/messages", paged: true),
+        new("messages.send", "Messages.SendAsync", "POST", "/v1/messages", idempotent: true),
+        new("messages.opt_out_status", "Messages.GetOptOutStatusAsync", "GET", "/v1/messages/opt-out-status"),
+        new("messages.get", "Messages.GetAsync", "GET", "/v1/messages/{message_id}"),
+
+        // Contacts
+        new("contacts.list", "Contacts.ListAsync", "GET", "/v1/contacts", paged: true),
+        new("contacts.create", "Contacts.CreateAsync", "POST", "/v1/contacts", idempotent: true),
+        new("contacts.get", "Contacts.GetAsync", "GET", "/v1/contacts/{contact_id}"),
+        new("contacts.update", "Contacts.UpdateAsync", "PATCH", "/v1/contacts/{contact_id}", idempotent: true),
+        new("contacts.delete", "Contacts.DeleteAsync", "DELETE", "/v1/contacts/{contact_id}"),
+
+        // Conversations. Their pages start after the list's next_starting_after (a place in the
+        // list); a conversation's own messages are its "items", paged the same way.
+        new("conversations.list", "Conversations.ListAsync", "GET", "/v1/conversations", paged: true, cursor: null),
+        new("conversations.get", "Conversations.GetAsync", "GET", "/v1/conversations/{conversation_id}", paged: true, cursor: null, listField: "items", autoPagingMember: "Conversations.ListItemsAutoPagingAsync"),
+        new("conversations.mark_read", "Conversations.MarkReadAsync", "POST", "/v1/conversations/{conversation_id}/read", idempotent: true),
+        new("conversations.reply", "Conversations.ReplyAsync", "POST", "/v1/conversations/{conversation_id}/reply", idempotent: true),
 
         // Knowledge bases
         new("knowledge_bases.create", "KnowledgeBases.CreateAsync", "POST", "/v1/knowledge-bases", idempotent: true),

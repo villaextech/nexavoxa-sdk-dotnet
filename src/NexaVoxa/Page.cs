@@ -52,8 +52,9 @@ public sealed class Page<T> : IAsyncEnumerable<T>
     public bool HasMore { get; }
 
     /// <summary>
-    /// The <c>starting_after</c> of the next page (the last item's id, or its <c>to</c> for campaign
-    /// results), or null on the last page.
+    /// The <c>starting_after</c> of the next page (the last item's id, its <c>to</c> for campaign
+    /// results, or the list's own <c>next_starting_after</c> for conversations and their items),
+    /// or null on the last page.
     /// </summary>
     public string? NextStartingAfter { get; }
 

@@ -247,18 +247,21 @@ public class ResponseTests
         const string PublicKey = "pk_SECRETpublishableKEY";
         const string Turnstile = "0x4AAAAAAASECRETturnstile";
         const string Signed = "https://files.example/rec/call_1.ogg?X-Amz-Signature=SECRETsig&X-Amz-Expires=300";
+        const string InboundSecret = "whsec_SECRETinboundCONFIG0123456789";
 
         using var t = new TestClient();
         t.Handler
             .Json(201, "{\"id\":\"whep_1\",\"url\":\"https://h.example/hook\",\"events\":[\"*\"],\"active\":true,\"secret\":\"" + WebhookSecret + "\"}")
             .Json(201, "{\"id\":\"call_3\",\"direction\":\"web\",\"url\":\"wss://lk.example\",\"token\":\"" + JoinToken + "\",\"room_name\":\"room_1\"}")
             .Json(201, "{\"id\":2,\"name\":\"site\",\"public_key\":\"" + PublicKey + "\",\"turnstile_site_key\":\"0x4site\",\"turnstile_secret\":\"" + Turnstile + "\"}")
-            .Json(200, "{\"call_id\":\"call_1\",\"url\":\"" + Signed + "\",\"content_type\":\"audio/ogg\"}");
+            .Json(200, "{\"call_id\":\"call_1\",\"url\":\"" + Signed + "\",\"content_type\":\"audio/ogg\"}")
+            .Json(200, "{\"id\":\"ST_1\",\"numbers\":[\"+14155550100\"],\"inbound_config_url\":\"https://h.example/in\",\"inbound_config_secret\":\"" + InboundSecret + "\"}");
 
         var endpoint = await t.Client.Webhooks.CreateAsync(new WebhookEndpointCreateParams { Url = "https://h.example/hook", Events = new[] { "*" } });
         var call = await t.Client.Calls.CreateBrowserAsync(new BrowserCallCreateParams { PublicKey = "pk_1" });
         var key = await t.Client.Agents.WebKeys.CreateAsync(1, new WebCallKeyCreateParams { AllowedOrigins = new[] { "https://a.example" } });
         var recording = await t.Client.Calls.GetRecordingAsync("call_1");
+        var number = await t.Client.PhoneNumbers.RotateInboundConfigSecretAsync("ST_1");
 
         // The properties keep the whole value; only the printed text is masked.
         Assert.Equal(WebhookSecret, endpoint.Secret);
@@ -266,8 +269,9 @@ public class ResponseTests
         Assert.Equal(PublicKey, key.PublicKey);
         Assert.Equal(Turnstile, key.TurnstileSecret);
         Assert.Equal(Signed, recording.Url);
+        Assert.Equal(InboundSecret, number.InboundConfigSecret);
 
-        var models = new NexaVoxaModel[] { endpoint, call, key, recording };
+        var models = new NexaVoxaModel[] { endpoint, call, key, recording, number };
         foreach (var model in models)
         {
             var text = model.ToString();
@@ -291,6 +295,8 @@ public class ResponseTests
         Assert.Contains("TurnstileSecret = ***", key.ToString(), StringComparison.Ordinal);
         Assert.Contains("TurnstileSiteKey = 0x4site", key.ToString(), StringComparison.Ordinal);
         Assert.Contains("Url = https://files.example/rec/call_1.ogg?...", recording.ToString(), StringComparison.Ordinal);
+        Assert.Contains("InboundConfigSecret = whsec_...", number.ToString(), StringComparison.Ordinal);
+        Assert.Contains("InboundConfigUrl = https://h.example/in,", number.ToString(), StringComparison.Ordinal);
 
         // Null and empty stay as they are.
         Assert.Contains("Secret =  }", new WebhookEndpoint { Id = "whep_2" }.ToString(), StringComparison.Ordinal);
@@ -306,10 +312,11 @@ public class ResponseTests
     {
         // A new field that holds a secret must be masked in its record's PrintMembers (and added
         // here); one that only looks like it is listed as not secret.
-        var masked = new[] { "WebCall.Token", "WebCallKey.PublicKey", "WebCallKey.TurnstileSecret", "WebhookEndpoint.Secret" };
+        var masked = new[] { "PhoneNumber.InboundConfigSecret", "WebCall.Token", "WebCallKey.PublicKey", "WebCallKey.TurnstileSecret", "WebhookEndpoint.Secret" };
         var notSecret = new HashSet<string>
         {
             "AgentCaptureField.Key", // the name of a captured value
+            "SipTrunk.HasPassword", // whether a password is set, never the password
             "WebCallKey.TurnstileSiteKey", // public: it is in the website's page
         };
         var found = typeof(NexaVoxaModel).Assembly.GetTypes()

@@ -207,7 +207,16 @@ public sealed class NotFoundException : ApiException
     }
 }
 
-/// <summary>409: the object is not in a state that allows this (<c>conflict</c>, <c>in_use</c>, ...).</summary>
+/// <summary>
+/// 409: the object is not in a state that allows this (<c>conflict</c>, <c>in_use</c>,
+/// <c>call_not_live</c>, <c>recipient_opted_out</c>, ...). <see cref="ApiException.Code"/> says which.
+/// </summary>
+/// <remarks>
+/// <c>idempotency_result_unknown</c> means an earlier request with the same Idempotency-Key started
+/// and failed after it may have taken effect (a 500 or 502, or no answer), so the API ran nothing
+/// this time. It is never retried: check whether the action happened, and if it did not, send it
+/// again with a new key.
+/// </remarks>
 public sealed class ConflictException : ApiException
 {
     internal ConflictException(ApiErrorDetails details)

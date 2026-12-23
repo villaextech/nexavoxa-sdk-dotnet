@@ -395,3 +395,88 @@ public sealed record WebCall : NexaVoxaModel
         }
     }
 }
+
+/// <summary>
+/// What a live call control (<c>Calls.EndAsync</c>, <c>MuteAsync</c>, <c>UnmuteAsync</c>,
+/// <c>SayAsync</c>, <c>TransferAsync</c>) did. <see cref="Status"/> is <c>done</c> for a mute or
+/// unmute and <c>started</c> for the others: how they went comes as events on
+/// <c>Calls.StreamEventsAsync</c> (<c>command.result</c>, <c>call.transfer</c>).
+/// </summary>
+public sealed record CallAction : NexaVoxaModel
+{
+    /// <summary>The command's id (<c>cmd_...</c>), as <c>command.result</c> events name it.</summary>
+    [JsonPropertyName("id")]
+    public string? Id { get; init; }
+
+    /// <summary>The object type: <c>call_action</c>.</summary>
+    [JsonPropertyName("object")]
+    public string? Object { get; init; }
+
+    /// <summary>The call.</summary>
+    [JsonPropertyName("call_id")]
+    public string? CallId { get; init; }
+
+    /// <summary><c>end</c>, <c>mute</c>, <c>unmute</c>, <c>say</c> or <c>transfer</c>.</summary>
+    [JsonPropertyName("action")]
+    public string? Action { get; init; }
+
+    /// <summary><c>started</c> or <c>done</c>.</summary>
+    [JsonPropertyName("status")]
+    public string? Status { get; init; }
+
+    /// <summary>Whether the agent is muted now.</summary>
+    [JsonPropertyName("agent_muted")]
+    public bool? AgentMuted { get; init; }
+
+    /// <summary>Whether the caller is muted now (the agent does not hear them).</summary>
+    [JsonPropertyName("caller_muted")]
+    public bool? CallerMuted { get; init; }
+
+    /// <summary>Whether the call is a simulated one (a sandbox key).</summary>
+    [JsonPropertyName("sandbox")]
+    public bool? Sandbox { get; init; }
+}
+
+/// <summary>
+/// One event of a live call, from <c>Calls.StreamEventsAsync</c>. <see cref="Event"/> says what
+/// happened (see <see cref="CallEventType"/>) and <see cref="Data"/> holds its fields. New kinds
+/// of event can be added: skip one you do not know.
+/// </summary>
+public sealed record CallEvent : NexaVoxaModel
+{
+    /// <summary>
+    /// The event's id, to resume after (<c>lastEventId</c>). Null for an event the API adds itself
+    /// (the first <c>call.status</c> of a call not answered yet, and <c>call.ended</c>).
+    /// </summary>
+    [JsonPropertyName("id")]
+    public string? Id { get; init; }
+
+    /// <summary>The object type: <c>event</c>.</summary>
+    [JsonPropertyName("object")]
+    public string? Object { get; init; }
+
+    /// <summary>What happened, e.g. <c>transcript</c> or <c>call.ended</c> (see <see cref="CallEventType"/>).</summary>
+    [JsonPropertyName("event")]
+    public string? Event { get; init; }
+
+    /// <summary>The call.</summary>
+    [JsonPropertyName("call_id")]
+    public string? CallId { get; init; }
+
+    /// <summary>When it happened. A transcript's is when the turn began, so it can be earlier than the event before it.</summary>
+    [JsonPropertyName("created_at")]
+    public DateTimeOffset? CreatedAt { get; init; }
+
+    /// <summary>
+    /// The event's fields, by <see cref="Event"/>: <c>call.status</c> has <c>status</c>;
+    /// <c>transcript</c> has <c>segment_id</c>, <c>role</c>, <c>text</c>, <c>final</c> and
+    /// <c>interrupted</c>; <c>agent.state</c> has <c>state</c>; <c>tool.started</c> has
+    /// <c>tool_call_id</c> and <c>name</c>, and <c>tool.finished</c> adds <c>status</c>;
+    /// <c>mute.changed</c> has <c>agent_muted</c> and <c>caller_muted</c>; <c>call.transfer</c>
+    /// has <c>status</c>; <c>command.result</c> has <c>command_id</c>, <c>action</c>, <c>ok</c>
+    /// and <c>error_code</c>; <c>call.ended</c> has <c>status</c> and
+    /// <c>disconnect_reason</c>.
+    /// </summary>
+    [JsonPropertyName("data")]
+    public IReadOnlyDictionary<string, JsonElement>? Data { get; init; }
+}
